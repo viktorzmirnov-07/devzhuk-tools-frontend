@@ -3,7 +3,7 @@ name: Azure Static Web Apps CI/CD
 pr:
   branches:
     include:
-      - dev
+      - release
 trigger:
   branches:
     include:
@@ -16,13 +16,13 @@ jobs:
   pool:
     vmImage: ubuntu-latest
   variables:
-  - group: Azure-Static-Web-Apps-kind-pebble-07a36f603-variable-group
+  - group: Azure-Static-Web-Apps-icy-moss-00d998b03-variable-group
   steps:
   - checkout: self
     submodules: true
   - task: AzureStaticWebApp@0
     inputs:
-      azure_static_web_apps_api_token: $(AZURE_STATIC_WEB_APPS_API_TOKEN_KIND_PEBBLE_07A36F603)
+      azure_static_web_apps_api_token: $(AZURE_STATIC_WEB_APPS_API_TOKEN_ICY_MOSS_00D998B03)
 ###### Repository/Build Configurations - These values can be configured to match your app requirements. ######
 # For more information regarding Static Web App workflow configurations, please visit: https://aka.ms/swaworkflowconfig
       app_location: "/" # App source code path
