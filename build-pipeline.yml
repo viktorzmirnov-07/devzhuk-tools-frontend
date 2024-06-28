@@ -1,0 +1,20 @@
+name: Azure Static Web Apps CI/CD
+
+pr:
+  branches:
+    include:
+      - '*'  # This will include all branches for PR triggers
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+steps:
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '20.15.x'
+    displayName: 'Install Node.js'
+
+  - script: |
+      npm install
+      npm run build
+    displayName: 'Build Static Web App'
