@@ -69,11 +69,16 @@ async function request<T>(
 }
 
 export function createRoom(name: string, settings: GameSettings) {
-  return request<JoinedRoom>('', 'POST', { name, ...settings });
+  return enterOnce(() => request<JoinedRoom>('', 'POST', { name, ...settings }));
 }
 
 export function enterRoom(name: string, code: string) {
-  return request<JoinedRoom>('/' + encodeURIComponent(code) + '/join', 'POST', { name });
+  return enterOnce(() => request<JoinedRoom>('/' + encodeURIComponent(code) + '/join', 'POST', { name }));
+}
+
+function enterOnce(load: () => Promise<JoinedRoom>) {
+  // Serialize first-time entries across tabs so the first response establishes the browser cookie.
+  return navigator.locks ? navigator.locks.request('planning-poker-entry', load) : load();
 }
 
 export function getRoom(session: RoomSession, signal: AbortSignal) {
