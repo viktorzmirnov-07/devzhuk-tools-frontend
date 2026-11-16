@@ -35,7 +35,7 @@ test('requires a name on first visit and remembers the trimmed name', async () =
   render(<PlanningPoker />);
   expect(screen.queryByLabelText('What should we call you?')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Viktor Zhuk' }))
-    .toHaveAttribute('href', 'https://www.linkedin.com/in/viktorzhuk07/');
+    .toHaveAttribute('href', 'https://devzhuk.com/');
   expect(screen.getByText('No rights reserved')).toBeInTheDocument();
 });
 
@@ -146,6 +146,66 @@ test('the host can hand off control and the average uses only revealed numeric v
   expect(screen.getByText('Average estimate')).toBeInTheDocument();
   expect(screen.getByText('0.25')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Make .* host/ })).not.toBeInTheDocument();
+});
+
+test('3D preference persists and table cards stay hidden until reveal', async () => {
+  const room = {
+    ...guestRoom(), playerId: 1,
+    players: guestRoom().players.map(player => ({ ...player, hasVoted: true, vote: '5' })),
+  };
+  const controls = { pending: false, reconnecting: false, error: '', onAction: vi.fn(), onLeave: vi.fn() };
+  const view = render(<PokerTable room={room} {...controls} />);
+  await userEvent.click(screen.getByRole('button', { name: '3D table' }));
+  expect(screen.getByRole('button', { name: '3D table' })).toHaveAttribute('aria-pressed', 'true');
+  expect(view.container.querySelectorAll('.poker-scene .face-down')).toHaveLength(2);
+  expect(view.container.querySelector('.poker-scene .face-up')).toBeNull();
+  expect(screen.queryByText('Unanimous estimate', { exact: false })).not.toBeInTheDocument();
+  view.unmount();
+
+  const revealed = render(<PokerTable room={{ ...room, revealed: true }} {...controls} />);
+  expect(screen.getByRole('button', { name: '3D table' })).toHaveAttribute('aria-pressed', 'true');
+  expect(revealed.container.querySelectorAll('.poker-scene .face-up')).toHaveLength(2);
+  expect(screen.getByText('Unanimous estimate', { exact: false })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Start next round' }));
+  expect(controls.onAction).toHaveBeenCalledWith('next');
+});
+
+test('a chip toss uses the shared room endpoint and stays counted in the next round', async () => {
+  history.replaceState(null, '', '/?room=' + code + '#poker');
+  localStorage.setItem('planning-poker.name', 'Sam');
+  sessionStorage.setItem('planning-poker.session', JSON.stringify({ code, token }));
+  const room = { ...guestRoom(), chipTossCount: 3, chipTosses: [{ id: 3, playerId: 1 }] };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, request: RequestInit) => {
+    if (url.endsWith('/toss')) {
+      expect(request.method).toBe('POST');
+      expect((request.headers as Headers).get('Authorization')).toBe('Bearer ' + token);
+      return Response.json({ ...room, round: 2, version: 5, chipTossCount: 4,
+        chipTosses: [...room.chipTosses, { id: 4, playerId: 2 }] });
+    }
+    return Response.json(room);
+  }));
+  render(<PlanningPoker />);
+  expect(await screen.findByText('3 chips on the table')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Toss chip' }));
+  expect(await screen.findByText('4 chips on the table')).toBeInTheDocument();
+  expect(screen.getByText('ROUND 02')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '0 points' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('waiting for a chip toss does not lock the estimate cards', async () => {
+  history.replaceState(null, '', '/?room=' + code + '#poker');
+  localStorage.setItem('planning-poker.name', 'Sam');
+  sessionStorage.setItem('planning-poker.session', JSON.stringify({ code, token }));
+  let finishToss!: (response: Response) => void;
+  vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('/toss')
+    ? new Promise<Response>(resolve => { finishToss = resolve; })
+    : Promise.resolve(Response.json(guestRoom()))));
+  render(<PlanningPoker />);
+  await screen.findByRole('button', { name: 'Toss chip' });
+  await userEvent.click(screen.getByRole('button', { name: 'Toss chip' }));
+  expect(screen.getByRole('button', { name: '5 points' })).toBeEnabled();
+  finishToss(Response.json({ ...guestRoom(), version: 3, chipTossCount: 1 }));
+  expect(await screen.findByText('1 chip on the table')).toBeInTheDocument();
 });
 
 test('creating a game sends its name, custom deck and automatic reveal setting', async () => {

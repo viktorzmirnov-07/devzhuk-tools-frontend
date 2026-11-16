@@ -1,8 +1,20 @@
 import { useState } from 'react';
 import type { RoomState, TableAction } from './pokerApi';
+import type { WorldCommand } from './PokerRoom3D';
 import { numericEstimate } from './pokerDecks';
+import PokerScene from './PokerScene';
+import './PokerTable.css';
 
 const formatEstimate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const tableViewKey = 'planning-poker.table-view';
+
+function prefers3D() {
+  try {
+    return localStorage.getItem(tableViewKey) === '3d';
+  } catch {
+    return false;
+  }
+}
 
 function cardLabel(card: string) {
   if (card === '?') return 'Not sure';
@@ -41,12 +53,36 @@ function StoryEditor({ story, pending, onSave }: {
 
 export default function PokerTable({ room, pending, reconnecting, error, onLeave, onAction }: PokerTableProps) {
   const [copyStatus, setCopyStatus] = useState('');
+  const [show3D, setShow3D] = useState(prefers3D);
+  const [panel, setPanel] = useState<'room' | 'story' | 'players' | null>(null);
   const isHost = room.playerId === room.hostId;
   const votes = room.players.filter(player => player.hasVoted).length;
   const estimates = room.players
     .map(({ vote }) => vote === null ? null : numericEstimate(vote))
     .filter(estimate => estimate !== null);
   const average = estimates.length ? estimates.reduce((sum, estimate) => sum + estimate, 0) / estimates.length : null;
+  const unanimous = room.revealed && room.players.length > 1 && estimates.length === room.players.length
+    && estimates.every(estimate => estimate === estimates[0]);
+
+  function worldCommand(action: WorldCommand, vote?: string) {
+    if (action === 'room' || action === 'story' || action === 'players') setPanel(current => current === action ? null : action);
+    else if (action === 'vote') onAction('vote', { vote: room.yourVote === vote ? null : vote });
+    else onAction(action);
+  }
+
+  function switchTableView() {
+    setShow3D(!show3D);
+    try {
+      localStorage.setItem(tableViewKey, show3D ? '2d' : '3d');
+    } catch {
+      // Apply the view for this visit.
+    }
+  }
+
+  function closePanel() {
+    document.getElementById('poker-control-' + panel)?.focus();
+    setPanel(null);
+  }
 
   async function copyLink() {
     try {
@@ -57,23 +93,7 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
     }
   }
 
-  return (
-    <main className="workspace">
-      <div className="workspace-heading">
-        <div>
-          <h1 className="game-title">{room.gameName}</h1>
-          <p className="room-code">Room code <strong>{room.code}</strong></p>
-        </div>
-        <div className="room-actions">
-          <button className="secondary" type="button" onClick={copyLink}>Copy invite link</button>
-          <button className="secondary" type="button" disabled={pending} onClick={onLeave}>Leave room</button>
-        </div>
-      </div>
-      <div className="room-feedback">
-        <span role="status">{reconnecting ? 'Reconnecting to the poker server…' : copyStatus}</span>
-        {error && <p className="error" role="alert">{error}</p>}
-      </div>
-
+  const storyPanel = (
       <section className="story-panel" aria-label="Current story">
         <span className="round">ROUND {String(room.round).padStart(2, '0')}</span>
         {isHost && !room.revealed ? (
@@ -83,47 +103,70 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
           <div className="story-title"><span>Current story</span><strong>{room.story || 'No story added'}</strong></div>
         )}
       </section>
+  );
 
-      <section className="play-area" aria-label="Poker table">
+  const playerList = (
+    <ul className="players" aria-label="Players">
+      {room.players.map(player => {
+        const shownVote = room.revealed ? player.vote : null;
+        return (
+          <li className="player" key={player.id}>
+            <div className={shownVote !== null ? 'player-card voted revealed' : player.hasVoted ? 'player-card voted' : 'player-card'}
+              aria-hidden="true">{shownVote ?? (player.hasVoted ? '♠' : '· · ·')}</div>
+            <strong>{player.name}{player.id === room.playerId && <span> (you)</span>}</strong>
+            <span className="player-status">
+              {player.id === room.hostId && 'Host · '}
+              {shownVote !== null ? cardLabel(shownVote) : player.hasVoted ? 'Voted' : room.revealed ? 'No vote' : 'Thinking…'}
+            </span>
+            {isHost && player.id !== room.playerId && (
+              <button className="secondary host-button" type="button" disabled={pending}
+                aria-label={'Make ' + player.name + ' host'} onClick={() => onAction('host', { playerId: player.id })}>
+                Make host
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  const roomActions = <>
+    <button className="secondary" type="button" onClick={copyLink}>Copy invite link</button>
+    <button className="secondary" type="button" disabled={pending} onClick={onLeave}>Leave room</button>
+  </>;
+
+  const standardTable = <>
+    {show3D && <div className="room-actions fallback-actions">{roomActions}</div>}
+    {storyPanel}
+    <section className="play-area" aria-label="Poker table">
         <div className="table">
-          <h2>{room.revealed ? 'Estimates revealed' : 'Voting is open'}</h2>
-          <p aria-live="polite">{votes} of {room.players.length} voted</p>
-          {room.revealed && (
-            <div className="table-average" aria-live="polite">
-              <span>Average estimate</span>
-              <strong>{average === null ? 'No numeric votes' : formatEstimate.format(average)}</strong>
+          <div className="poker-table-status">
+            <h2>{room.revealed ? 'Estimates revealed' : 'Voting is open'}</h2>
+            <p aria-live="polite">{votes} of {room.players.length} voted</p>
+            {!room.revealed && <progress className="vote-progress" aria-label="Votes cast"
+              value={votes} max={Math.max(1, room.players.length)} />}
+            {room.revealed && (
+              <div className="table-average" aria-live="polite">
+                <span>Average estimate</span>
+                <strong>{average === null ? 'No numeric votes' : formatEstimate.format(average)}</strong>
+                {unanimous && <span className="poker-match">✦ Unanimous estimate</span>}
+              </div>
+            )}
+            {isHost ? (
+              <button className="primary" type="button" disabled={pending || (!room.revealed && votes === 0)}
+                onClick={() => onAction(room.revealed ? 'next' : 'reveal')}>
+                {room.revealed ? 'Start next round' : 'Reveal cards'} <span aria-hidden="true">→</span>
+              </button>
+            ) : (
+              <p>{room.revealed ? 'Waiting for the host to start the next round.' : 'The host will reveal the estimates.'}</p>
+            )}
+            <div className="shared-chip-controls">
+              <span aria-live="polite">{room.chipTossCount ?? 0} {room.chipTossCount === 1 ? 'chip' : 'chips'} on the table</span>
+              <button className="secondary" type="button" disabled={pending} onClick={() => onAction('toss')}>Toss chip</button>
             </div>
-          )}
-          {isHost ? (
-            <button className="primary" type="button" disabled={pending || (!room.revealed && votes === 0)}
-              onClick={() => onAction(room.revealed ? 'next' : 'reveal')}>
-              {room.revealed ? 'Start next round' : 'Reveal cards'} <span aria-hidden="true">→</span>
-            </button>
-          ) : (
-            <p>{room.revealed ? 'Waiting for the host to start the next round.' : 'The host will reveal the estimates.'}</p>
-          )}
+          </div>
         </div>
-        <ul className="players" aria-label="Players">
-          {room.players.map(player => (
-            <li className="player" key={player.id}>
-              <div
-                className={player.vote !== null ? 'player-card voted revealed' : player.hasVoted ? 'player-card voted' : 'player-card'}
-                aria-hidden="true"
-              >{player.vote ?? (player.hasVoted ? '♠' : '· · ·')}</div>
-              <strong>{player.name}{player.id === room.playerId && <span> (you)</span>}</strong>
-              <span className="player-status">
-                {player.id === room.hostId && 'Host · '}
-                {player.vote !== null ? cardLabel(player.vote) : player.hasVoted ? 'Voted' : room.revealed ? 'No vote' : 'Thinking…'}
-              </span>
-              {isHost && player.id !== room.playerId && (
-                <button className="secondary host-button" type="button" disabled={pending}
-                  aria-label={'Make ' + player.name + ' host'} onClick={() => onAction('host', { playerId: player.id })}>
-                  Make host
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        {playerList}
       </section>
 
       <section className="deck-panel" aria-label="Estimate cards">
@@ -138,6 +181,43 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
           ))}
         </div>
       </section>
+    </>;
+
+  const controlsPanel = panel && (
+    <section className="poker-inline-panel" id="poker-room-panel" aria-labelledby="poker-panel-title"
+      onKeyDown={event => { if (event.key === 'Escape') closePanel(); }}>
+      <div className="poker-inline-panel-heading">
+        <h3 id="poker-panel-title">{panel === 'players' ? 'Players' : panel === 'story' ? 'Current story' : 'Room settings'}</h3>
+        <button className="secondary" type="button" onClick={closePanel} aria-label="Close table panel">✕</button>
+      </div>
+      {panel === 'story' && storyPanel}
+      {panel === 'players' && playerList}
+      {panel === 'room' && <>
+        <p className="room-code">Room code <strong>{room.code}</strong></p>
+        <div className="room-actions">{roomActions}</div>
+      </>}
+    </section>
+  );
+
+  return (
+    <main className={show3D ? 'workspace immersive-workspace' : 'workspace'}>
+      <div className="workspace-heading">
+        <div>
+          <h1 className="game-title">{room.gameName}</h1>
+          <p className="room-code">Room code <strong>{room.code}</strong></p>
+        </div>
+        <div className="room-actions">
+          <button className="secondary view-toggle" type="button" aria-pressed={show3D} aria-label="3D table"
+            onClick={switchTableView}>{show3D ? 'Exit 3D' : 'Enter 3D'}</button>
+          {!show3D && roomActions}
+        </div>
+      </div>
+      <div className="room-feedback">
+        <span role="status">{reconnecting ? 'Reconnecting to the poker server…' : copyStatus}</span>
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
+      {show3D ? <PokerScene room={room} pending={pending || reconnecting} onCommand={worldCommand}
+        activePanel={panel} controlsPanel={controlsPanel} fallback={standardTable} /> : standardTable}
     </main>
   );
 }

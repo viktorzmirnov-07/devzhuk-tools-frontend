@@ -17,6 +17,8 @@ export interface RoomState {
   playerId: number;
   yourVote: string | null;
   players: { id: number; name: string; hasVoted: boolean; vote: string | null }[];
+  chipTossCount?: number;
+  chipTosses?: { id: number; playerId: number }[];
 }
 
 export interface JoinedRoom extends RoomSession {
@@ -30,7 +32,7 @@ export interface GameSettings {
   autoReveal: boolean;
 }
 
-export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host';
+export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss';
 
 const base = '/api/poker/rooms';
 
@@ -83,7 +85,7 @@ export function updateRoom(
   action: 'name' | TableAction,
   body: object,
 ) {
-  const method = action === 'reveal' || action === 'next' ? 'POST' : 'PUT';
+  const method = action === 'reveal' || action === 'next' || action === 'toss' ? 'POST' : 'PUT';
   return request<RoomState>('/' + session.code + '/' + action, method, body, session.token);
 }
 

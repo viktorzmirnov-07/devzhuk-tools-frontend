@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoom, disconnectRoom, enterRoom, getRoom, leaveRoom, PokerError, updateRoom } from './pokerApi';
 import type { JoinedRoom, RoomSession, RoomState, TableAction } from './pokerApi';
 import CreateGame from './CreateGame';
@@ -61,6 +61,8 @@ export default function PlanningPoker({ renderToolbar }: { renderToolbar?: (prof
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [reconnecting, setReconnecting] = useState(false);
+  const tossInFlight = useRef(false);
+  const lastToss = useRef(-Infinity);
 
   useEffect(() => {
     if (!session) return;
@@ -194,9 +196,21 @@ export default function PlanningPoker({ renderToolbar }: { renderToolbar?: (prof
 
   function act(action: TableAction, details?: object) {
     if (!session || !room) return;
+    if (action === 'toss') {
+      if (tossInFlight.current || performance.now() - lastToss.current < 750) return;
+      tossInFlight.current = true;
+      lastToss.current = performance.now();
+      setError('');
+      // A playful reaction must not lock or flash the voting controls.
+      void updateRoom(session, 'toss', {}).then(next => {
+        setRoom(current => current?.code === next.code && current.version <= next.version ? next : current);
+      }).catch(failure => setError(errorMessage(failure)))
+        .finally(() => { tossInFlight.current = false; });
+      return;
+    }
     void run(async () => {
       const next = await updateRoom(session, action, { round: room.round, ...details });
-      setRoom(current => current && current.version <= next.version ? next : current);
+      setRoom(current => current?.code === next.code && current.version <= next.version ? next : current);
     });
   }
 
@@ -287,7 +301,7 @@ export default function PlanningPoker({ renderToolbar }: { renderToolbar?: (prof
         />
       )}
       <footer className="poker-footer">
-        <span>Written by <a href="https://www.linkedin.com/in/viktorzhuk07/" target="_blank" rel="noopener noreferrer">Viktor Zhuk</a></span>
+        <span>Written by <a href="https://devzhuk.com/" target="_blank" rel="noopener noreferrer">Viktor Zhuk</a></span>
         <span>No rights reserved</span>
       </footer>
     </>

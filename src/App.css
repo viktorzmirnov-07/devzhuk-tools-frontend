@@ -34,8 +34,6 @@ h1 { font-size: clamp(24px, 3vw, 32px); margin: 6px 0; line-height: 1.25; }
 .play-area { padding: 20px 0 16px; display: flex; flex-direction: column; align-items: center; }
 .table { width: min(100%, 670px); border: 1px solid var(--border-strong); border-radius: 100px; background: var(--raised); box-shadow: inset 0 0 0 6px var(--card), inset 0 0 0 7px var(--border); text-align: center; padding: 20px 22px; }
 .table h2 { font-size: 24px; margin: 12px 0 8px; }
-.table > p { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
-.table > p:last-child { margin-bottom: 0; }
 .players { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .player { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 92px; overflow-wrap: anywhere; text-align: center; }
 .player strong { max-width: 100%; }
