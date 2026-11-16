@@ -1,32 +1,62 @@
-name: Azure Static Web Apps CI/CD
-
-pr:
-  branches:
-    include:
-      - release
 trigger:
+  batch: true
   branches:
     include:
-      - release
+      - main
 
-jobs:
-- job: build_and_deploy_job
-  displayName: Build and Deploy Job
-  condition: or(eq(variables['Build.Reason'], 'Manual'),or(eq(variables['Build.Reason'], 'PullRequest'),eq(variables['Build.Reason'], 'IndividualCI')))
-  pool:
-    vmImage: ubuntu-latest
-  variables:
-  - group: Azure-Static-Web-Apps-icy-moss-00d998b03-variable-group
-  steps:
-  - checkout: self
-    submodules: true
-  - task: AzureStaticWebApp@0
-    inputs:
-      azure_static_web_apps_api_token: $(AZURE_STATIC_WEB_APPS_API_TOKEN_ICY_MOSS_00D998B03)
-###### Repository/Build Configurations - These values can be configured to match your app requirements. ######
-# For more information regarding Static Web App workflow configurations, please visit: https://aka.ms/swaworkflowconfig
-      app_location: "/" # App source code path
-      api_location: "" # Api source code path - optional
-      output_location: "build" # Built app content directory - optional
-###### End of Repository/Build Configurations ######
+pool:
+  vmImage: ubuntu-latest
 
+stages:
+  - stage: Build
+    jobs:
+      - job: BuildFrontend
+        steps:
+          - task: NodeTool@0
+            displayName: Install Node.js from .nvmrc
+            inputs:
+              versionSource: fromFile
+              versionFilePath: .nvmrc
+
+          - bash: |
+              set -euo pipefail
+              npm ci
+              npm test
+              npm run build
+            displayName: Install, test, and build the frontend
+
+          - task: ArchiveFiles@2
+            displayName: Package the frontend
+            inputs:
+              rootFolderOrFile: $(Build.SourcesDirectory)/build
+              includeRootFolder: false
+              archiveFile: $(Build.ArtifactStagingDirectory)/frontend.zip
+
+          - publish: $(Build.ArtifactStagingDirectory)/frontend.zip
+            artifact: app
+
+  - stage: Deploy
+    displayName: Deploy the frontend to App Service
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: DeployFrontend
+        steps:
+          - checkout: none
+          - download: current
+            artifact: app
+
+          - task: AzureCLI@2
+            displayName: Deploy and verify the frontend
+            inputs:
+              azureSubscription: devzhuk-frontend-deploy
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az webapp deploy --resource-group devzhuk-rg --name devzhuk-frontend \
+                  --type zip --src-path "$(Pipeline.Workspace)/app/frontend.zip"
+                host="$(az webapp show --resource-group devzhuk-rg --name devzhuk-frontend --query defaultHostName -o tsv)"
+                curl --fail --silent --show-error --retry 6 --retry-all-errors --max-time 30 \
+                  "https://${host}/" --output frontend.html
+                grep -Fq '/assets/' frontend.html
