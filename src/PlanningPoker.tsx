@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoom, disconnectRoom, enterRoom, getRoom, leaveRoom, PokerError, updateRoom } from './pokerApi';
 import type { JoinedRoom, RoomSession, RoomState, TableAction } from './pokerApi';
 import CreateGame from './CreateGame';
@@ -50,7 +50,7 @@ function errorMessage(error: unknown) {
   return error instanceof PokerError ? error.message : 'Could not reach the poker server. Try again.';
 }
 
-export default function PlanningPoker() {
+export default function PlanningPoker({ renderToolbar }: { renderToolbar?: (profile: ReactNode) => ReactNode }) {
   const [name, setName] = useState(savedName);
   const [draftName, setDraftName] = useState(name);
   const [editingName, setEditingName] = useState(false);
@@ -205,11 +205,9 @@ export default function PlanningPoker() {
 
   return (
     <>
-      <header className="topbar">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">♠</span>Planning<span>Poker</span></div>
-        {displayName && !editingName && (
+      {renderToolbar?.(displayName && !editingName && (
           <button
-            className="profile"
+            className="toolbar-button profile"
             type="button"
             disabled={pending}
             aria-label={'Edit name: ' + displayName}
@@ -220,14 +218,12 @@ export default function PlanningPoker() {
             }}
           >
             <span className="avatar" aria-hidden="true">{Array.from(displayName)[0].toUpperCase()}</span>
-            {displayName}
+            <span className="profile-name">{displayName}</span>
           </button>
-        )}
-      </header>
+      ))}
 
       {nameForm ? (
         <main className="welcome">
-          {!editingName && <div className="welcome-art" aria-hidden="true"><span>3</span><span>5</span><span>8</span></div>}
           <h1>{editingName ? 'Edit your name' : 'Take a seat at the table'}</h1>
           <form className="name-form" onSubmit={submitName}>
             <label htmlFor="name">What should we call you?</label>
