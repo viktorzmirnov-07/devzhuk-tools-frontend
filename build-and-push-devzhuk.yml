@@ -27,18 +27,11 @@ stages:
             env:
               VITE_POKER_API_URL: https://api.devzhuk.com
 
-          - task: ArchiveFiles@2
-            displayName: Package the frontend
-            inputs:
-              rootFolderOrFile: $(Build.SourcesDirectory)/build
-              includeRootFolder: false
-              archiveFile: $(Build.ArtifactStagingDirectory)/frontend.zip
-
-          - publish: $(Build.ArtifactStagingDirectory)/frontend.zip
+          - publish: $(Build.SourcesDirectory)/build
             artifact: app
 
   - stage: Deploy
-    displayName: Deploy the frontend to App Service
+    displayName: Deploy the frontend to Static Web Apps
     dependsOn: Build
     condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
     jobs:
@@ -48,17 +41,20 @@ stages:
           - download: current
             artifact: app
 
-          - task: AzureCLI@2
-            displayName: Deploy and verify the frontend
+          - task: AzureStaticWebApp@0
+            displayName: Publish DevZhuk Tools
             inputs:
-              azureSubscription: devzhuk-frontend-deploy
-              scriptType: bash
-              scriptLocation: inlineScript
-              inlineScript: |
-                set -euo pipefail
-                az webapp deploy --resource-group devzhuk-rg --name devzhuk-frontend \
-                  --type zip --src-path "$(Pipeline.Workspace)/app/frontend.zip"
-                host="$(az webapp show --resource-group devzhuk-rg --name devzhuk-frontend --query defaultHostName -o tsv)"
-                curl --fail --silent --show-error --retry 6 --retry-all-errors --max-time 30 \
-                  "https://${host}/" --output frontend.html
-                grep -Fq '/assets/' frontend.html
+              cwd: $(Pipeline.Workspace)
+              app_location: app
+              output_location: ''
+              skip_app_build: true
+              skip_api_build: true
+              azure_static_web_apps_api_token: $(STATIC_WEB_APP_DEPLOYMENT_TOKEN)
+
+          - bash: |
+              set -euo pipefail
+              curl --fail --silent --show-error --retry 6 --retry-all-errors --max-time 30 \
+                "https://orange-meadow-0156f7003.3.azurestaticapps.net/" --output frontend.html
+              grep -Fq '<title>DevZhuk Tools</title>' frontend.html
+              grep -Fq '/assets/' frontend.html
+            displayName: Verify the published tools

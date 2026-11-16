@@ -1,9 +1,47 @@
-:root { font-family: 'Segoe UI', sans-serif; color: #263d38; background: #fafbf8; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+:root {
+  color-scheme: dark;
+  --bg: #111214;
+  --card: #191b1e;
+  --border: #30343a;
+  --border-strong: #464e58;
+  --text: #edf0f3;
+  --muted: #9ba3ad;
+  --accent: #d2d9e2;
+  --accent-hover: #edf0f3;
+  --accent-ink: #17191d;
+  --raised: #24272c;
+  --surface-low: #151719;
+  --shadow: #0005;
+  --danger: #e8aaa3;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f6f8;
+  --card: #ffffff;
+  --border: #d7dce3;
+  --border-strong: #909cab;
+  --text: #17191d;
+  --muted: #525e6a;
+  --accent: #374755;
+  --accent-hover: #26333e;
+  --accent-ink: #ffffff;
+  --raised: #e6ebf1;
+  --surface-low: #f7f8fa;
+  --shadow: #37475526;
+  --danger: #9e332c;
+}
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
-button, input { font: inherit; }
+#root { min-height: 100dvh; display: flex; flex-direction: column; }
+button, input, select { font: inherit; }
 button { cursor: pointer; transition: background .15s, transform .15s; }
 button:disabled { cursor: default; }
-button:focus-visible, a:focus-visible { outline: 3px solid #b38a36; outline-offset: 5px; }
-input:focus-visible { outline: 2px solid #397561; outline-offset: 2px; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

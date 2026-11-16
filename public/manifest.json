@@ -1,9 +1,9 @@
 {
-  "short_name": "Poker",
-  "name": "Planning Poker",
+  "short_name": "Tools",
+  "name": "DevZhuk Tools",
   "icons": [{ "src": "poker.svg", "sizes": "any", "type": "image/svg+xml" }],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#315b4b",
-  "background_color": "#fafbf8"
+  "theme_color": "#111214",
+  "background_color": "#111214"
 }

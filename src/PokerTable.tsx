@@ -1,10 +1,14 @@
 import { useState } from 'react';
-import { cards, type RoomState } from './pokerApi';
+import type { RoomState, TableAction } from './pokerApi';
+import { numericEstimate } from './pokerDecks';
+
+const formatEstimate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 function cardLabel(card: string) {
   if (card === '?') return 'Not sure';
   if (card === '☕') return 'Coffee break';
-  return card + ' points';
+  const value = numericEstimate(card);
+  return value === null ? card : formatEstimate.format(value) + ' points';
 }
 
 interface PokerTableProps {
@@ -13,7 +17,7 @@ interface PokerTableProps {
   reconnecting: boolean;
   error: string;
   onLeave: () => void;
-  onAction: (action: 'vote' | 'story' | 'reveal' | 'next', details?: object) => void;
+  onAction: (action: TableAction, details?: object) => void;
 }
 
 function StoryEditor({ story, pending, onSave }: {
@@ -39,6 +43,10 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
   const [copyStatus, setCopyStatus] = useState('');
   const isHost = room.playerId === room.hostId;
   const votes = room.players.filter(player => player.hasVoted).length;
+  const estimates = room.players
+    .map(({ vote }) => vote === null ? null : numericEstimate(vote))
+    .filter(estimate => estimate !== null);
+  const average = estimates.length ? estimates.reduce((sum, estimate) => sum + estimate, 0) / estimates.length : null;
 
   async function copyLink() {
     try {
@@ -53,7 +61,7 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
     <main className="workspace">
       <div className="workspace-heading">
         <div>
-          <h1>Your estimation table</h1>
+          <h1 className="game-title">{room.gameName}</h1>
           <p className="room-code">Room code <strong>{room.code}</strong></p>
         </div>
         <div className="room-actions">
@@ -80,6 +88,12 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
         <div className="table">
           <h2>{room.revealed ? 'Estimates revealed' : 'Voting is open'}</h2>
           <p aria-live="polite">{votes} of {room.players.length} voted</p>
+          {room.revealed && (
+            <div className="table-average" aria-live="polite">
+              <span>Average estimate</span>
+              <strong>{average === null ? 'No numeric votes' : formatEstimate.format(average)}</strong>
+            </div>
+          )}
           {isHost ? (
             <button className="primary" type="button" disabled={pending || (!room.revealed && votes === 0)}
               onClick={() => onAction(room.revealed ? 'next' : 'reveal')}>
@@ -101,6 +115,12 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
                 {player.id === room.hostId && 'Host · '}
                 {player.vote !== null ? cardLabel(player.vote) : player.hasVoted ? 'Voted' : room.revealed ? 'No vote' : 'Thinking…'}
               </span>
+              {isHost && player.id !== room.playerId && (
+                <button className="secondary host-button" type="button" disabled={pending}
+                  aria-label={'Make ' + player.name + ' host'} onClick={() => onAction('host', { playerId: player.id })}>
+                  Make host
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -109,7 +129,7 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
       <section className="deck-panel" aria-label="Estimate cards">
         <h2>What’s your estimate?</h2>
         <div className="deck">
-          {cards.map(card => (
+          {room.deck.map(card => (
             <button key={card} type="button" className={room.yourVote === card ? 'estimate-card selected' : 'estimate-card'}
               disabled={room.revealed || pending} aria-pressed={room.yourVote === card} aria-label={cardLabel(card)}
               onClick={() => onAction('vote', { vote: room.yourVote === card ? null : card })}>
@@ -117,7 +137,6 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
             </button>
           ))}
         </div>
-        <p className="deck-hint">? &nbsp; Not sure <span>·</span> ☕ &nbsp; Need a break</p>
       </section>
     </main>
   );

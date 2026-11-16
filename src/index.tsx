@@ -4,6 +4,10 @@ import './index.css';
 import App from './App';
 import reportWebVitals from './reportWebVitals';
 
+if (location.pathname === '/planning-poker' || (!location.hash && new URLSearchParams(location.search).has('room'))) {
+  history.replaceState(null, '', '/' + location.search + '#poker');
+}
+
 const root = ReactDOM.createRoot(
   document.getElementById('root') as HTMLElement
 );

@@ -1,28 +1,22 @@
-# DevZhuk frontend
+# DevZhuk Tools
 
-## Planning poker
+This public React 19 frontend contains Planning Poker, a word and character counter, and a JSON converter. All three tools open from the home page. Planning Poker invites keep the room code in the query string and use `#poker` to open the tool.
 
-First-time visitors enter a display name, which is remembered in the browser. Create a room and share its invite link or room code. Players can change or deselect their card until the host reveals the estimates. The host can edit the story and start the next round.
-
-Run the [ASP.NET API](../api/README.md) and the frontend in separate terminals. The Vite dev server proxies poker requests to port 5078. To try multiplayer locally, open the invite link in a private window or another browser profile and enter a second name. For other devices on your local network, run `npm start -- --host 0.0.0.0` and open the frontend using your machine's LAN address.
-
-In production, route `/api/poker` to the API on the same origin, or set `VITE_POKER_API_URL` to the API origin at build time and set `Poker__AllowedOrigin` to the frontend origin on the API.
-
-React 19.3.1, TypeScript, and Vite. Requires Node.js 22.22.2+, 24.15.0+, or 26+ (supported even-numbered releases recommended).
+Planning Poker supports named games, four preset decks, custom decks, and optional automatic reveal. Only the host can transfer the role. Numeric cards contribute to the displayed average after reveal. Text counting and JSON conversions run in the browser. JSON-to-CSV expects an array of flat objects, and CSV-to-JSON uses the first row for column names and preserves cell values as strings.
 
 ## Local development
+
+Start the API using the [API setup](../api/README.md), then run:
 
 ```powershell
 npm ci
 npm start
 ```
 
-Open http://localhost:3000. `npm run build` checks TypeScript and writes production assets to `build/`. `npm test` runs the Vitest tests; `npm run test:watch` watches for changes.
+Open `http://localhost:3000`. The Vite dev server proxies `/api` to the ASP.NET API at `http://localhost:5078`. Set `POKER_PROXY_TARGET` if the local API uses a different address. `npm test` runs the frontend tests, and `npm run build` checks TypeScript and writes the production bundle to `build/`. Use the Node version in `.nvmrc`.
 
-On this workstation, Node LTS is installed alongside the repositories. Before running npm in a new PowerShell session:
+## Azure deployment
 
-```powershell
-$env:PATH = 'D:\Projects\devzhuk\.node\node-v26.13.1-win-x64;' + $env:PATH
-```
+The Azure DevOps frontend pipeline publishes the Vite build to `devzhuk-tools` on Azure Static Web Apps Free. Store its deployment token in the secret pipeline variable `STATIC_WEB_APP_DEPLOYMENT_TOKEN`. The Azure DNS CNAME for `tools.devzhuk.com` points to the Static Web App hostname. Static Web Apps manages TLS for the custom domain.
 
-The Azure pipeline YAML files were intentionally left unchanged. Their Node selection may need a separate update before running these upgraded build tools in CI.
+The frontend builds against `https://api.devzhuk.com`. Add `https://tools.devzhuk.com` to the API's `Poker__AllowedOrigins` setting. The API runs on App Service and serves the private metrics dashboard at `https://api.devzhuk.com/admin`.

@@ -7,7 +7,7 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 3000,
     strictPort: true,
-    proxy: { '/api/poker': process.env.POKER_PROXY_TARGET || 'http://127.0.0.1:5078' },
+    proxy: { '/api': process.env.POKER_PROXY_TARGET || 'http://localhost:5078' },
   },
   build: { outDir: 'build' },
   test: {
