@@ -20,10 +20,10 @@ export function createPokerCamera(
   controls.enablePan = false;
   controls.enableZoom = true;
   controls.enableDamping = false;
-  // Move the orbit camera in the drag direction, matching the first-person controls.
+  // Move the orbit camera in the drag direction.
   controls.rotateSpeed = -1;
-  controls.minPolarAngle = .5;
-  controls.maxPolarAngle = 1.15;
+  controls.minPolarAngle = 0;
+  controls.maxPolarAngle = Math.PI;
   controls.minDistance = 6;
   controls.maxDistance = 40;
   controls.zoomSpeed = .8;
@@ -165,8 +165,8 @@ export function createPokerCamera(
       if (pinchDistance > 0 && distance > 0) zoomBy(pinchDistance / distance);
       pinchDistance = distance;
     } else {
-      fpvYaw -= (event.clientX - previous.x) * .005;
-      fpvPitch = MathUtils.clamp(fpvPitch - (event.clientY - previous.y) * .004, -1.1, .75);
+      fpvYaw += (event.clientX - previous.x) * .005;
+      fpvPitch = MathUtils.clamp(fpvPitch + (event.clientY - previous.y) * .004, -1.1, .75);
       applyLook();
     }
   }
@@ -195,6 +195,11 @@ export function createPokerCamera(
   return {
     get firstPerson() { return firstPerson; },
     resize(w: number, h: number, bottom = 210, top = 12) {
+      if (initialized && width === w && height === h && sceneBottom === bottom && sceneHeight === Math.max(1, h - bottom - top)) return;
+      const orbitPosition = firstPerson && savedOrbit ? savedOrbit.position : camera.position;
+      const orbitTarget = firstPerson && savedOrbit ? savedOrbit.target : controls.target;
+      const oldOffset = orbitPosition.clone().sub(orbitTarget);
+      const zoomRatio = initialized ? oldOffset.length() / framingDistance(oldOffset.clone().normalize(), orbitTarget) : 1;
       width = w; height = h; sceneBottom = bottom; sceneHeight = Math.max(1, height - bottom - top);
       quiet = true;
       if (!initialized) {
@@ -202,7 +207,6 @@ export function createPokerCamera(
         initialized = true;
       } else if (!firstPerson) {
         const offset = camera.position.clone().sub(controls.target);
-        const zoomRatio = fittedDistance ? offset.length() / fittedDistance : 1;
         const direction = offset.normalize();
         fit(direction);
         camera.position.copy(controls.target).addScaledVector(direction,
@@ -210,7 +214,6 @@ export function createPokerCamera(
         controls.update();
       } else if (savedOrbit) {
         const offset = savedOrbit.position.clone().sub(savedOrbit.target);
-        const zoomRatio = fittedDistance ? offset.length() / fittedDistance : 1;
         const direction = offset.normalize();
         fittedDistance = framingDistance(direction, savedOrbit.target);
         controls.maxDistance = Math.max(24, fittedDistance * 2);
