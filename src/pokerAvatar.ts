@@ -4,6 +4,7 @@ import {
 } from 'three';
 import type { BufferGeometry, Object3D } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { pokerSurface } from './pokerMaterials';
 
 export type PokerMood = 'thinking' | 'ready' | 'revealed';
 export type PokerAvatar = Group & {
@@ -24,11 +25,11 @@ export function makePokerAvatar(parent: Object3D, color: number): PokerAvatar {
   avatar.add(chair, body);
   parent.add(avatar);
 
-  const shell = new MeshStandardMaterial({ color: 0xedf4f5, roughness: .4, metalness: .04 });
-  const accent = new MeshStandardMaterial({ color, roughness: .42, metalness: .08 });
-  const joints = new MeshStandardMaterial({ color: 0x293b46, roughness: .5, metalness: .16 });
-  const upholstery = new MeshStandardMaterial({ color: 0x263943, roughness: .88 });
-  const chairMetal = new MeshStandardMaterial({ color: 0x52656f, roughness: .4, metalness: .45 });
+  const shell = new MeshStandardMaterial({ color: 0xe8e1d5, roughness: .33, metalness: .12 });
+  const accent = new MeshStandardMaterial({ color, roughness: .31, metalness: .22 });
+  const joints = new MeshStandardMaterial({ color: 0x303136, roughness: .65, metalness: .1 });
+  const upholstery = pokerSurface('leather', 0x815438, 2);
+  const chairMetal = new MeshStandardMaterial({ color: 0x85878b, roughness: .28, metalness: .7 });
 
   const face = document.createElement('canvas');
   face.width = 512;
@@ -39,7 +40,7 @@ export function makePokerAvatar(parent: Object3D, color: number): PokerAvatar {
   faceTexture.colorSpace = SRGBColorSpace;
   const visor = new MeshStandardMaterial({
     map: faceTexture, emissiveMap: faceTexture, emissive: 0xffffff,
-    emissiveIntensity: .35, roughness: .25, metalness: .12,
+    emissiveIntensity: .18, roughness: .2, metalness: .16,
   });
 
   function part(geometry: BufferGeometry, surface: MeshStandardMaterial, x: number, y: number, z: number, group = body) {
@@ -68,8 +69,8 @@ export function makePokerAvatar(parent: Object3D, color: number): PokerAvatar {
   part(rounded(.64, .36, .15, .07), upholstery, 0, 1.07, -.285, chair);
 
   part(rounded(.35, .19, .29, .085), joints, 0, .60, .025);
-  part(rounded(.46, .44, .34, .15), accent, 0, .87, .025);
-  part(rounded(.28, .27, .035, .055), shell, 0, .88, .201);
+  part(rounded(.46, .44, .34, .15), shell, 0, .87, .025);
+  part(rounded(.28, .27, .035, .055), accent, 0, .88, .201);
   part(new CylinderGeometry(.10, .12, .10, 20), joints, 0, 1.125, .025);
   const helmet = part(sphere, accent, 0, 1.43, .015);
   helmet.scale.set(.365, .31, .30);
@@ -90,11 +91,11 @@ export function makePokerAvatar(parent: Object3D, color: number): PokerAvatar {
     const upperArm = part(limbGeometry, accent, 0, 0, 0);
     const forearm = part(limbGeometry, shell, 0, 0, 0);
     const hand = part(rounded(.15, .15, .15, .07), accent, 0, 0, 0);
-    const thigh = part(limbGeometry, accent, 0, 0, 0);
+    const thigh = part(limbGeometry, joints, 0, 0, 0);
     const knee = part(sphere, joints, 0, 0, 0);
     knee.scale.setScalar(.085);
     const shin = part(limbGeometry, shell, 0, 0, 0);
-    const foot = part(rounded(.18, .15, .26, .07), accent, 0, 0, 0);
+    const foot = part(rounded(.18, .15, .26, .07), joints, 0, 0, 0);
     return {
       side, upperArm, forearm, hand, thigh, knee, shin, foot,
       shoulder: new Vector3(side * .27, 1.015, .035),

@@ -1,19 +1,21 @@
 import {
   BoxGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, Fog, Group,
   HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene,
+  ACESFilmicToneMapping, NoToneMapping, PCFShadowMap, PMREMGenerator, PointLight,
   SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { BufferGeometry, Material, Object3D, Texture } from 'three';
 import type { RoomState } from './pokerApi';
 import { createPokerConsole, type WorldCommand } from './pokerSceneControls';
 import { makePokerAvatar } from './pokerAvatar';
 import { makePokerEnvironment } from './pokerEnvironment';
 import { createPokerCamera, type PokerCameraState } from './pokerCamera';
+import { pokerSurface } from './pokerMaterials';
 
 const tableTop = 1.35;
-const seatColors = [0x61efdc, 0xffa369, 0xa7a1ff, 0xff7fa6, 0xf5d975, 0x76c7ff];
-const rim = 0x57d7be;
-const softBlack = 0x202c34;
+const seatColors = [0x417fbd, 0xc66b40, 0x8570b3, 0xb94e66, 0xc2983e, 0x438777];
+const softBlack = 0x29272a;
 
 function material(color: number) {
   return new MeshStandardMaterial({ color, roughness: .72 });
@@ -22,6 +24,7 @@ function material(color: number) {
 function mesh(parent: Object3D, geometry: BufferGeometry, surface: Material | Material[],
   x: number, y: number, z: number) {
   const object = new Mesh(geometry, surface);
+  object.castShadow = object.receiveShadow = true;
   object.position.set(x, y, z);
   parent.add(object);
   return object;
@@ -33,16 +36,17 @@ function oval(parent: Object3D, surface: Material, x: number, z: number, depth: 
 }
 
 function makeTable(scene: Scene) {
-  const dark = material(softBlack);
-  oval(scene, material(0x2b424b), 4.7, 3.25, .04, 0);
-  oval(scene, material(0x192d36), 4.65, 3.2, .04, .025);
-  oval(scene, dark, 1.2, .8, .12, .13);
-  oval(scene, material(0x17252e), .72, .5, .95, .66);
-  oval(scene, dark, 3.25, 2.03, .2, 1.21);
-  oval(scene, material(rim), 3.26, 2.04, .025, 1.325);
-  oval(scene, material(0x245d59), 3.12, 1.90, .04, tableTop);
-  oval(scene, material(0x3e9185), 2.95, 1.72, .008, 1.378);
-  oval(scene, material(0x245d59), 2.92, 1.69, .012, 1.386);
+  const walnut = pokerSurface('wood', 0x61422e, 3);
+  const brass = new MeshStandardMaterial({ color: 0xb29a64, roughness: .32, metalness: .65 });
+  oval(scene, pokerSurface('fabric', 0x9b8a72, 12), 4.7, 3.25, .04, 0);
+  oval(scene, pokerSurface('fabric', 0x393b46, 12), 4.65, 3.2, .04, .025);
+  oval(scene, material(softBlack), 1.2, .8, .12, .13);
+  oval(scene, walnut, .72, .5, .95, .66);
+  oval(scene, walnut, 3.25, 2.03, .2, 1.21);
+  oval(scene, brass, 3.26, 2.04, .025, 1.325);
+  oval(scene, pokerSurface('leather', 0x382921, 5), 3.22, 2.00, .05, tableTop);
+  oval(scene, material(0xb5a77b), 2.95, 1.72, .008, 1.378);
+  oval(scene, pokerSurface('felt', 0x285b42, 8), 2.92, 1.69, .012, 1.386);
 }
 
 function makeChip(parent: Object3D, color: number) {
@@ -60,7 +64,8 @@ function plaque(parent: Object3D, width: number, height: number) {
   const context = canvas.getContext('2d')!;
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const object = mesh(parent, new PlaneGeometry(width, height), new MeshBasicMaterial({ map: texture, transparent: true }), 0, 0, 0);
+  const object = mesh(parent, new PlaneGeometry(width, height), new MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false }), 0, 0, 0);
+  object.castShadow = object.receiveShadow = false;
   let previous = '';
   return {
     object,
@@ -71,8 +76,8 @@ function plaque(parent: Object3D, width: number, height: number) {
       const w = canvas.width, h = canvas.height;
       context.clearRect(0, 0, w, h);
       context.beginPath(); context.roundRect(4, 4, w - 8, h - 8, Math.min(24, h * .12));
-      context.fillStyle = '#162831'; context.fill();
-      context.strokeStyle = accent ? '#87e4cf' : '#3b535c'; context.lineWidth = 4; context.stroke();
+      context.fillStyle = '#25282d'; context.fill();
+      context.strokeStyle = accent ? '#d5b77c' : '#62636b'; context.lineWidth = 4; context.stroke();
       context.fillStyle = '#eff6f8';
       context.textAlign = 'center'; context.textBaseline = 'middle';
       let titleSize = h * .34;
@@ -85,7 +90,7 @@ function plaque(parent: Object3D, width: number, height: number) {
       while (context.measureText(visibleTitle).width > w - 25 && visibleTitle.length > 2)
         visibleTitle = visibleTitle.slice(0, -2) + '…';
       context.fillText(visibleTitle, w / 2, h * .40);
-      context.fillStyle = '#a8c2cb'; context.font = `600 ${h * .16}px system-ui`;
+      context.fillStyle = '#c4c2bc'; context.font = `600 ${h * .16}px system-ui`;
       context.fillText(subtitle, w / 2, h * .76, w - 16);
       texture.needsUpdate = true;
     },
@@ -106,7 +111,7 @@ function makeSeat(scene: Scene, color: number) {
   card.rotation.order = 'YXZ';
   scene.add(card);
   const edge = new MeshBasicMaterial({ color: 0xc8aa91 });
-  const front = new MeshBasicMaterial({ map: texture });
+  const front = new MeshBasicMaterial({ map: texture, toneMapped: false });
   const back = new MeshBasicMaterial({ color });
   mesh(card, new BoxGeometry(.42, .55, .032), [edge, edge, edge, edge, front, back], 0, .275, 0);
   mesh(card, new BoxGeometry(.15, .15, .034), new MeshBasicMaterial({ color: 0x213344 }),
@@ -170,19 +175,38 @@ export function createPokerRoom3D(
 
   const renderer = new WebGLRenderer({ canvas, context });
   renderer.autoClear = false;
-  renderer.setClearColor(0x101c24);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+  renderer.toneMappingExposure = 1.05;
+  renderer.setClearColor(0x36333b);
   const scene = new Scene();
-  scene.background = new Color(0x101c24);
-  scene.fog = new Fog(0x101c24, 30, 65);
+  scene.background = new Color(0x36333b);
+  scene.fog = new Fog(0x36333b, 30, 65);
+  // Pre-filtered room reflections give metal and painted shells broad highlights.
+  // Generated once, with no network assets or per-frame reflection captures.
+  const reflectionRoom = new RoomEnvironment();
+  const reflectionGenerator = new PMREMGenerator(renderer);
+  const reflections = reflectionGenerator.fromScene(reflectionRoom, .06);
+  scene.environment = reflections.texture;
+  scene.environmentIntensity = .35;
+  reflectionRoom.dispose();
+  reflectionGenerator.dispose();
   const camera = new PerspectiveCamera(36, 1, .1, 100);
   camera.position.set(1.6, 8.05, 10.6);
   viewport.append(canvas);
-  scene.add(new HemisphereLight(0xe8f4ff, 0x24373e, 2.1));
-  const key = new DirectionalLight(0xf0f6ff, 2.5);
-  key.position.set(-4, 8, 3);
+  scene.add(new HemisphereLight(0xdce5f5, 0x85725d, .65));
+  const key = new DirectionalLight(0xffe7cc, 2.2);
+  key.position.set(-2.5, 8, 2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.radius = 4;
+  key.shadow.intensity = .8;
+  Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: .5, far: 24 });
+  key.shadow.normalBias = .025;
+  key.shadow.bias = -.0001;
   scene.add(key);
-  const fill = new DirectionalLight(0x8fc4c6, 1.25);
-  fill.position.set(4, 5, -5);
+  const fill = new DirectionalLight(0xb8d0ff, .9);
+  fill.position.set(2, 4, -8);
   scene.add(fill);
 
   makePokerEnvironment(scene);
@@ -238,9 +262,13 @@ export function createPokerRoom3D(
   }
   for (const x of [-4.1, 4.1]) {
     mesh(scene, new CylinderGeometry(.18, .24, .075, 24), material(softBlack), x, .06, -1.3);
-    mesh(scene, new CylinderGeometry(.035, .035, 1.7, 12), material(0x536b76), x, .9, -1.3);
-    mesh(scene, new CylinderGeometry(.07, .07, .65, 24),
-      new MeshStandardMaterial({ color: 0xd9fff4, emissive: 0x8bd7c5, emissiveIntensity: .4, roughness: .3 }), x, 1.88, -1.3);
+    mesh(scene, new CylinderGeometry(.035, .035, 1.7, 12),
+      new MeshStandardMaterial({ color: 0xae9162, metalness: .65, roughness: .32 }), x, .9, -1.3);
+    mesh(scene, new CylinderGeometry(.22, .32, .38, 32),
+      new MeshStandardMaterial({ color: 0xf2ddba, emissive: 0xffcc88, emissiveIntensity: .25, roughness: .9 }), x, 1.88, -1.3);
+    const lamp = new PointLight(0xffcb8e, 9, 5, 2);
+    lamp.position.set(x, 1.73, -1.3);
+    scene.add(lamp);
   }
 
   // Individual history is bounded. Older tokens collect into the permanent bank at the rail.
@@ -331,8 +359,11 @@ export function createPokerRoom3D(
     const ownCard = cameraInput.firstPerson ? seats.find(seat => seat.id === localPlayerId)?.card : undefined;
     const ownCardVisible = ownCard?.visible ?? false;
     if (ownCard) ownCard.visible = false;
+    renderer.toneMapping = ACESFilmicToneMapping;
     renderer.render(scene, camera);
     if (ownCard) ownCard.visible = ownCardVisible;
+    // The card tray keeps its original contrast, independent of room exposure.
+    renderer.toneMapping = NoToneMapping;
     console.render(renderer);
     if (moving) invalidate();
   }
@@ -474,6 +505,8 @@ export function createPokerRoom3D(
       cameraInput.dispose();
       console.dispose();
       releaseMeshes(scene);
+      key.shadow.dispose();
+      reflections.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();

@@ -19,22 +19,31 @@ function paintedTexture(width: number, height: number, paint: (context: CanvasRe
 /** A continuous architectural backdrop; inward-facing walls never obstruct an outside camera. */
 export function makePokerEnvironment(scene: Scene): void {
   const tiles = paintedTexture(512, 512, context => {
-    context.fillStyle = '#1a2b34';
+    context.fillStyle = '#886247';
     context.fillRect(0, 0, 512, 512);
-    context.fillStyle = '#182831';
-    context.fillRect(0, 0, 256, 256);
-    context.fillRect(256, 256, 256, 256);
-    context.strokeStyle = '#243740';
-    context.lineWidth = 1.5;
-    for (const edge of [0, 256, 512]) {
-      context.beginPath(); context.moveTo(edge, 0); context.lineTo(edge, 512); context.stroke();
-      context.beginPath(); context.moveTo(0, edge); context.lineTo(512, edge); context.stroke();
+    const planks = ['#936e4e', '#a17a57', '#8a674a', '#9c7351', '#977456', '#866044', '#a07a58', '#906a4c'];
+    for (let row = 0; row < 8; row++) {
+      const y = row * 64;
+      context.fillStyle = planks[row];
+      context.fillRect(0, y, 512, 64);
+      for (let grain = 0; grain < 36; grain++) {
+        const offset = grain * 1.8;
+        context.strokeStyle = grain % 3 ? '#39241618' : '#f0d3a819';
+        context.lineWidth = .7;
+        context.beginPath(); context.moveTo(0, y + offset);
+        context.bezierCurveTo(128, y + offset + Math.sin(grain) * 4, 384, y + offset - 3, 512, y + offset);
+        context.stroke();
+      }
+      context.fillStyle = '#3e2b2080';
+      context.fillRect(0, y, 512, 1.5);
+      context.fillRect(row % 2 ? 342 : 112, y, 1.5, 64);
     }
   });
   tiles.wrapS = tiles.wrapT = RepeatWrapping;
   tiles.repeat.set(16, 16);
+  tiles.anisotropy = 4;
   const floor = new Mesh(new PlaneGeometry(80, 80), new MeshStandardMaterial({
-    map: tiles, roughness: .92, metalness: .02,
+    map: tiles, roughness: .72, metalness: 0,
   }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -.07;
@@ -58,38 +67,56 @@ export function makePokerEnvironment(scene: Scene): void {
 
   const wallTexture = paintedTexture(512, 512, context => {
     const shade = context.createLinearGradient(0, 0, 0, 512);
-    shade.addColorStop(0, '#101c24');
-    shade.addColorStop(.5, '#172b34');
-    shade.addColorStop(1, '#203640');
+    shade.addColorStop(0, '#625d59');
+    shade.addColorStop(.5, '#8f8577');
+    shade.addColorStop(1, '#a49782');
     context.fillStyle = shade;
     context.fillRect(0, 0, 512, 512);
-    context.fillStyle = '#101e26';
-    context.fillRect(0, 493, 512, 19);
+    context.fillStyle = '#4a352a';
+    context.fillRect(0, 394, 512, 118);
+    context.strokeStyle = '#70503b';
+    context.lineWidth = 2;
+    for (let x = 0; x < 512; x += 32) context.strokeRect(x + 4, 404, 24, 84);
+    context.fillStyle = '#292523';
+    context.fillRect(0, 498, 512, 14);
   });
   const windowTexture = paintedTexture(1536, 512, context => {
-    context.fillStyle = '#0c1a22';
+    context.fillStyle = '#302f33';
     context.beginPath(); context.roundRect(0, 0, 1536, 512, 20); context.fill();
     for (let panel = 0; panel < 4; panel++) {
       const x = 18 + panel * 380;
       const diffusion = context.createLinearGradient(x, 12, x + 260, 490);
-      diffusion.addColorStop(0, '#4c737b');
-      diffusion.addColorStop(.4, '#304e5b');
-      diffusion.addColorStop(1, '#1d3441');
+      diffusion.addColorStop(0, '#526d91');
+      diffusion.addColorStop(.5, '#9a9eae');
+      diffusion.addColorStop(1, '#dbbba0');
       context.fillStyle = diffusion;
       context.beginPath(); context.roundRect(x, 15, 360, 482, 9); context.fill();
       const softLight = context.createRadialGradient(x + 110, 70, 0, x + 110, 70, 330);
-      softLight.addColorStop(0, '#c3f5e72d');
-      softLight.addColorStop(1, '#c3f5e700');
+      softLight.addColorStop(0, '#f4e8d42d');
+      softLight.addColorStop(1, '#f4e8d400');
       context.fillStyle = softLight;
       context.fillRect(x, 15, 360, 482);
-      context.strokeStyle = '#9ad8d12b';
+      // Distant buildings and warm windows give the room a setting without extra geometry.
+      for (let building = 0; building < 7; building++) {
+        const bx = x + building * 53;
+        const top = 290 + ((building * 73 + panel * 39) % 125);
+        context.fillStyle = building % 2 ? '#48515f' : '#555c6b';
+        context.fillRect(bx, top, 49, 497 - top);
+        context.fillStyle = '#e6c59c';
+        for (let wy = top + 13; wy < 480; wy += 23)
+          for (let wx = bx + 9; wx < bx + 42; wx += 14)
+            if ((wx + wy) % 5 > 1) context.fillRect(wx, wy, 4, 7);
+      }
+      context.fillStyle = '#302f33';
+      context.fillRect(x, 255, 360, 7);
+      context.strokeStyle = '#e9d2b345';
       context.lineWidth = 2;
       context.beginPath(); context.moveTo(x + 1, 17); context.lineTo(x + 359, 17); context.stroke();
     }
   });
-  const walls = new MeshBasicMaterial({ map: wallTexture, fog: false });
+  const walls = new MeshStandardMaterial({ map: wallTexture, roughness: .95, fog: false });
   const windows = new MeshBasicMaterial({ map: windowTexture, fog: false });
-  const trim = new MeshBasicMaterial({ color: 0x497a79, fog: false });
+  const trim = new MeshBasicMaterial({ color: 0xc8aa77, fog: false });
   const panelGeometry = new PlaneGeometry(20, 7);
   const windowGeometry = new PlaneGeometry(15.2, 4.0);
   const trimGeometry = new PlaneGeometry(18, .035);
