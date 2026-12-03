@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Base64Tool, UrlTool } from './EncodingTools';
 import JsonConverter from './JsonConverter';
 import PlanningPoker from './PlanningPoker';
 import WordCount from './WordCount';
 import './App.css';
+
+const PokerPreview = lazy(() => import('./PokerPreview'));
 
 type Theme = 'dark' | 'light';
 const tools = [
@@ -26,7 +28,8 @@ export default function App() {
   const [hash, setHash] = useState(location.hash);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const toolMenu = useRef<HTMLDialogElement>(null);
-  const active = tools.find(tool => '#' + tool.id === hash);
+  const preview = hash === '#poker-preview';
+  const active = tools.find(tool => preview ? tool.id === 'poker' : '#' + tool.id === hash);
   const otherTheme = theme === 'dark' ? 'light' : 'dark';
 
   useLayoutEffect(() => {
@@ -41,8 +44,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = active ? active.title + ' · DevZhuk Tools' : 'DevZhuk Tools';
-  }, [active]);
+    document.title = (preview ? 'Poker lounge preview · ' : active ? active.title + ' · ' : '') + 'DevZhuk Tools';
+  }, [active, preview]);
 
   function switchTheme() {
     setTheme(otherTheme);
@@ -99,6 +102,9 @@ export default function App() {
     );
   }
 
+  if (preview) return <Suspense fallback={<main className="welcome" role="status">Opening the poker lounge…</main>}>
+    <PokerPreview />
+  </Suspense>;
   if (active?.id === 'poker') return <PlanningPoker renderToolbar={renderToolbar} />;
 
   return (

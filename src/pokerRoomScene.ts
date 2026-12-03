@@ -1,25 +1,28 @@
 import {
-  BoxGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, Fog, Group,
-  HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene,
-  ACESFilmicToneMapping, NoToneMapping, PCFShadowMap, PMREMGenerator, PointLight,
-  SRGBColorSpace, Vector3, WebGLRenderer,
+  CanvasTexture, Color, DirectionalLight, Fog, Group,
+  HemisphereLight, LatheGeometry, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene,
+  ACESFilmicToneMapping, PCFShadowMap, PMREMGenerator, PointLight,
+  SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { BufferGeometry, Material, Object3D, Texture } from 'three';
+import type { BufferGeometry, Material, Object3D } from 'three';
 import type { RoomState } from './pokerApi';
 import { createPokerConsole, type WorldCommand } from './pokerSceneControls';
-import { makePokerAvatar } from './pokerAvatar';
-import { makePokerEnvironment } from './pokerEnvironment';
+import { createSeatFurnitureBatches, PokerAvatar } from './pokerAvatar';
+import { releaseMeshes } from './pokerMaterials';
+import { defaultPreviewAppearance } from './pokerPreviewAppearance';
+import { makePokerEnvironment, pendantRailZ, roomCeilingY } from './pokerEnvironment';
 import { createPokerCamera, type PokerCameraState } from './pokerCamera';
-import { pokerSurface } from './pokerMaterials';
+import { createPokerRenderResolution } from './pokerRenderResolution';
+import { bindLeverPointer, createLeverPicker } from './pokerLeverPicking';
+import {
+  archivedChipLimit, cardLength, cardThickness, chipThickness, createPotLayout, createTableChips,
+  createVoteCard, personalPileTop, recentChipLimit, type PotChipPose,
+} from './pokerPlayingPieces';
+import { createPokerDealer } from './pokerDealer';
+import { baseTableHalfWidth, deskHeight, feltHeight, makePokerFurniture, positionSeat, seatCard, tableHalfWidth, type PokerFurniture } from './pokerFurniture';
 
-const tableTop = 1.35;
 const seatColors = [0x417fbd, 0xc66b40, 0x8570b3, 0xb94e66, 0xc2983e, 0x438777];
-const softBlack = 0x29272a;
-
-function material(color: number) {
-  return new MeshStandardMaterial({ color, roughness: .72 });
-}
 
 function mesh(parent: Object3D, geometry: BufferGeometry, surface: Material | Material[],
   x: number, y: number, z: number) {
@@ -30,41 +33,49 @@ function mesh(parent: Object3D, geometry: BufferGeometry, surface: Material | Ma
   return object;
 }
 
-function oval(parent: Object3D, surface: Material, x: number, z: number, depth: number, y: number) {
-  const object = mesh(parent, new CylinderGeometry(1, 1, depth, 96), surface, 0, y, 0);
-  object.scale.set(x, 1, z);
-}
+function makePendantLights(scene: Scene, ceiling: Group) {
+  const fixture = new Group();
+  fixture.name = 'Ceiling pendant';
+  const brass = new MeshStandardMaterial({ color: 0xb39a6f, metalness: .64, roughness: .36 });
+  const enamel = new MeshStandardMaterial({ color: 0x364944, metalness: .32, roughness: .42 });
+  const opalGlass = new MeshBasicMaterial({ color: 0xffe5bb });
+  function turned(profile: number[][]) {
+    return new LatheGeometry(profile.map(([radius, height]) => new Vector2(radius, height)), 32);
+  }
+  const hardware = turned([[.008, -.43], [.034, -.43], [.034, -.39], [.008, -.385],
+    [.008, -.037], [.056, -.034], [.074, -.022], [.074, 0]]);
+  const shade = turned([[.245, -.533], [.26, -.53], [.265, -.522], [.235, -.51],
+    [.18, -.493], [.133, -.466], [.085, -.445], [.055, -.434], [.03, -.43]]);
+  const diffuser = turned([[0, -.565], [.10, -.56], [.185, -.547], [.245, -.533]]);
+  fixture.add(new Mesh(hardware, brass), new Mesh(shade, enamel), new Mesh(diffuser, opalGlass));
 
-function makeTable(scene: Scene) {
-  const walnut = pokerSurface('wood', 0x61422e, 3);
-  const brass = new MeshStandardMaterial({ color: 0xb29a64, roughness: .32, metalness: .65 });
-  oval(scene, pokerSurface('fabric', 0x9b8a72, 12), 4.7, 3.25, .04, 0);
-  oval(scene, pokerSurface('fabric', 0x393b46, 12), 4.65, 3.2, .04, .025);
-  oval(scene, material(softBlack), 1.2, .8, .12, .13);
-  oval(scene, walnut, .72, .5, .95, .66);
-  oval(scene, walnut, 3.25, 2.03, .2, 1.21);
-  oval(scene, brass, 3.26, 2.04, .025, 1.325);
-  oval(scene, pokerSurface('leather', 0x382921, 5), 3.22, 2.00, .05, tableTop);
-  oval(scene, material(0xb5a77b), 2.95, 1.72, .008, 1.378);
-  oval(scene, pokerSurface('felt', 0x285b42, 8), 2.92, 1.69, .012, 1.386);
-}
-
-function makeChip(parent: Object3D, color: number) {
-  const chip = new Group();
-  parent.add(chip);
-  mesh(chip, new CylinderGeometry(.135, .135, .045, 18), material(color), 0, 0, 0);
-  mesh(chip, new CylinderGeometry(.103, .103, .052, 18), material(0xffeabb), 0, 0, 0);
-  mesh(chip, new CylinderGeometry(.077, .077, .056, 18), material(color), 0, 0, 0);
-  return chip;
+  // Each canopy meets a ceiling beam. The bulbs keep lighting the felt during a cutaway.
+  const lamps = [-1, 1].map(side => {
+    const pendant = fixture.clone();
+    pendant.position.set(0, roomCeilingY - .079, side * pendantRailZ);
+    ceiling.add(pendant);
+    const light = new PointLight(0xffd6a1, 4, 8, 2);
+    scene.add(light);
+    return { side, pendant, light };
+  });
+  function fit(tableHalfWidth: number) {
+    for (const { side, pendant, light } of lamps) {
+      pendant.position.x = side * Math.max(1.38, tableHalfWidth * .59);
+      light.position.copy(pendant.position);
+      light.position.y -= .575;
+    }
+  }
+  fit(baseTableHalfWidth);
+  return fit;
 }
 
 function plaque(parent: Object3D, width: number, height: number) {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(width * 512); canvas.height = Math.round(height * 512);
+  canvas.width = Math.round(width * 768); canvas.height = Math.round(height * 768);
   const context = canvas.getContext('2d')!;
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const object = mesh(parent, new PlaneGeometry(width, height), new MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false }), 0, 0, 0);
+  const object = mesh(parent, new PlaneGeometry(width, height), new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }), 0, 0, 0);
   object.castShadow = object.receiveShadow = false;
   let previous = '';
   return {
@@ -75,91 +86,47 @@ function plaque(parent: Object3D, width: number, height: number) {
       previous = key;
       const w = canvas.width, h = canvas.height;
       context.clearRect(0, 0, w, h);
-      context.beginPath(); context.roundRect(4, 4, w - 8, h - 8, Math.min(24, h * .12));
-      context.fillStyle = '#25282d'; context.fill();
-      context.strokeStyle = accent ? '#d5b77c' : '#62636b'; context.lineWidth = 4; context.stroke();
-      context.fillStyle = '#eff6f8';
+      const padding = Math.ceil(h * .17);
+      const available = w - 2 * padding;
+      const titleFont = `650 ${h * .48}px system-ui`;
+      const detailFont = `550 ${h * .27}px system-ui`;
       context.textAlign = 'center'; context.textBaseline = 'middle';
-      let titleSize = h * .34;
-      context.font = `700 ${titleSize}px system-ui`;
-      while (context.measureText(title).width > w - 25 && titleSize > h * .26) {
-        titleSize--;
-        context.font = `700 ${titleSize}px system-ui`;
-      }
+      context.font = titleFont;
       let visibleTitle = title;
-      while (context.measureText(visibleTitle).width > w - 25 && visibleTitle.length > 2)
+      while (context.measureText(visibleTitle).width > available && visibleTitle.length > 2)
         visibleTitle = visibleTitle.slice(0, -2) + '…';
-      context.fillText(visibleTitle, w / 2, h * .40);
-      context.fillStyle = '#c4c2bc'; context.font = `600 ${h * .16}px system-ui`;
-      context.fillText(subtitle, w / 2, h * .76, w - 16);
+      const titleWidth = context.measureText(visibleTitle).width;
+      context.font = detailFont;
+      const plateWidth = Math.min(w, Math.max(titleWidth, context.measureText(subtitle).width) + 2 * padding);
+      context.beginPath(); context.roundRect((w - plateWidth) / 2, 1, plateWidth, h - 2, h * .18);
+      context.fillStyle = 'rgba(24,33,34,.86)'; context.fill();
+      context.fillStyle = accent ? '#ffe0a1' : '#f7f4ed';
+      context.font = titleFont; context.fillText(visibleTitle, w / 2, h * .34);
+      context.fillStyle = '#e4e0d6'; context.font = detailFont;
+      context.fillText(subtitle, w / 2, h * .76, available);
       texture.needsUpdate = true;
     },
   };
 }
 
-function makeSeat(scene: Scene, color: number) {
-  const actor = makePokerAvatar(scene, color);
-
-  const face = document.createElement('canvas');
-  face.width = 192;
-  face.height = 256;
-  const ctx = face.getContext('2d');
-  if (!ctx) throw new Error('Unable to draw poker cards');
-  const texture = new CanvasTexture(face);
-  texture.colorSpace = SRGBColorSpace;
-  const card = new Group();
-  card.rotation.order = 'YXZ';
+function makeSeat(scene: Scene, color: number, furniture: PokerFurniture, chips: ReturnType<typeof createTableChips>) {
+  const actor = new PokerAvatar(scene, furniture);
+  const { card, drawVote } = createVoteCard(furniture.cardBack);
   scene.add(card);
-  const edge = new MeshBasicMaterial({ color: 0xc8aa91 });
-  const front = new MeshBasicMaterial({ map: texture, toneMapped: false });
-  const back = new MeshBasicMaterial({ color });
-  mesh(card, new BoxGeometry(.42, .55, .032), [edge, edge, edge, edge, front, back], 0, .275, 0);
-  mesh(card, new BoxGeometry(.15, .15, .034), new MeshBasicMaterial({ color: 0x213344 }),
-    0, .275, -.002).rotation.z = Math.PI / 4;
-
-  const chip = makeChip(scene, color);
-  const name = plaque(scene, .94, .37);
+  const chip = chips.make(color);
+  const stacks = chips.makeStacks(color);
+  stacks.object.position.set(-.065, deskHeight, .43);
+  actor.add(stacks.object);
+  const name = plaque(scene, .49, .14);
   actor.visible = card.visible = chip.visible = name.object.visible = false;
   return {
-    actor, chip, card, name, id: 0, angle: 0, lastName: '', departedAt: null as number | null,
+    actor, chip, stacks, card, name, id: 0, slot: -1, lastName: '', departedAt: null as number | null,
+    voteLanding: new Vector3(), voteYaw: 0,
     hasVoted: false, value: null as string | null, launch: 0, flip: 0,
-    setColor(color: number) {
-      actor.setColor(color);
-      back.color.setHex(color);
-      for (const object of [chip.children[0], chip.children[2]])
-        ((object as Mesh).material as MeshStandardMaterial).color.setHex(color);
-    },
-    drawVote(value: string) {
-      ctx.fillStyle = '#fff3d8';
-      ctx.fillRect(0, 0, face.width, face.height);
-      ctx.strokeStyle = '#d67559';
-      ctx.lineWidth = 5;
-      ctx.strokeRect(11, 11, face.width - 22, face.height - 22);
-      ctx.fillStyle = '#192c38';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = 'bold 86px system-ui';
-      ctx.fillText(value, 96, 131, 152);
-      texture.needsUpdate = true;
-    },
+    lastSipRound: 0, sipStartedAt: null as number | null,
+    setColor(color: number) { chip.color = color; stacks.setColor(color); },
+    drawVote,
   };
-}
-
-function releaseMeshes(scene: Scene) {
-  const geometries = new Set<BufferGeometry>();
-  const materials = new Set<Material>();
-  const textures = new Set<Texture>();
-  scene.traverse(object => {
-    if (!(object instanceof Mesh)) return;
-    geometries.add(object.geometry);
-    for (const surface of Array.isArray(object.material) ? object.material : [object.material]) {
-      materials.add(surface);
-      if (surface.map) textures.add(surface.map);
-    }
-  });
-  for (const texture of textures) texture.dispose();
-  for (const surface of materials) surface.dispose();
-  for (const geometry of geometries) geometry.dispose();
 }
 
 export function createPokerRoom3D(
@@ -174,9 +141,16 @@ export function createPokerRoom3D(
   if (!context) throw new Error('WebGL 2 is unavailable');
 
   const renderer = new WebGLRenderer({ canvas, context });
-  renderer.autoClear = false;
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  const pixelBudget = mobile ? 4_194_304 : 8_294_400;
+  const maxBufferSize: number = context.getParameter(context.MAX_RENDERBUFFER_SIZE);
+  const resolution = createPokerRenderResolution(pixelBudget, maxBufferSize,
+    (w, h, ratio) => renderer.setDrawingBufferSize(w, h, ratio));
+  renderer.toneMapping = ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.toneMappingExposure = 1.05;
   renderer.setClearColor(0x36333b);
   const scene = new Scene();
@@ -186,7 +160,7 @@ export function createPokerRoom3D(
   // Generated once, with no network assets or per-frame reflection captures.
   const reflectionRoom = new RoomEnvironment();
   const reflectionGenerator = new PMREMGenerator(renderer);
-  const reflections = reflectionGenerator.fromScene(reflectionRoom, .06);
+  const reflections = reflectionGenerator.fromScene(reflectionRoom, .06, .1, 100, { size: 64 });
   scene.environment = reflections.texture;
   scene.environmentIntensity = .35;
   reflectionRoom.dispose();
@@ -194,60 +168,52 @@ export function createPokerRoom3D(
   const camera = new PerspectiveCamera(36, 1, .1, 100);
   camera.position.set(1.6, 8.05, 10.6);
   viewport.append(canvas);
-  scene.add(new HemisphereLight(0xdce5f5, 0x85725d, .65));
-  const key = new DirectionalLight(0xffe7cc, 2.2);
-  key.position.set(-2.5, 8, 2);
+  scene.add(new HemisphereLight(0xe2e9f5, 0x9a8166, .9));
+  const key = new DirectionalLight(0xffe2bf, 2.05);
+  key.position.set(2.8, 6.7, -6.1);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  key.shadow.radius = 4;
-  key.shadow.intensity = .8;
-  Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: .5, far: 24 });
-  key.shadow.normalBias = .025;
+  key.shadow.mapSize.setScalar(mobile ? 1024 : 2048);
+  key.shadow.radius = 2;
+  key.shadow.intensity = .65;
+  Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: .5, far: 25 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.normalBias = .008;
   key.shadow.bias = -.0001;
   scene.add(key);
-  const fill = new DirectionalLight(0xb8d0ff, .9);
-  fill.position.set(2, 4, -8);
+  const fill = new DirectionalLight(0xc4d9f6, 1.15);
+  fill.position.set(-3, 4.5, 5);
   scene.add(fill);
 
-  makePokerEnvironment(scene);
-  makeTable(scene);
-  const seats = Array.from({ length: 32 }, (_, index) => makeSeat(scene, seatColors[index % seatColors.length]));
-  let seatCapacity = 0;
+  const environment = makePokerEnvironment(scene, invalidate);
+  const fitPendants = makePendantLights(scene, environment.ceiling);
+  const furniture = makePokerFurniture(scene, invalidate);
+  const seatFurniture = createSeatFurnitureBatches(scene);
+  let seatingChanged = true;
+  const chipSet = createTableChips(scene, seatColors);
+  const dealer = createPokerDealer(scene, furniture.chair, roomCeilingY);
+  const seats: ReturnType<typeof makeSeat>[] = [];
+  let halfWidth = baseTableHalfWidth;
   const departureDuration = 1600;
+  const sipDuration = 1800;
 
   function clearSeat(seat: typeof seats[number]) {
+    seatingChanged = true;
     seat.actor.visible = seat.name.object.visible = seat.card.visible = seat.chip.visible = false;
-    seat.actor.resetPose();
+    seat.actor.vacate();
     (seat.name.object.material as MeshBasicMaterial).opacity = 1;
     seat.id = 0;
     seat.departedAt = null;
     seat.hasVoted = false;
     seat.value = null;
-  }
-
-  function nextSeatAngle() {
-    const circle = Math.PI * 2;
-    const angles = seats.filter(seat => seat.id !== 0)
-      .map(seat => (seat.angle % circle + circle) % circle).sort((a, b) => a - b);
-    if (!angles.length) return Math.PI / 2;
-    let widest = 0;
-    let angle = 0;
-    for (let index = 0; index < angles.length; index++) {
-      const next = index + 1 < angles.length ? angles[index + 1] : angles[0] + circle;
-      if (next - angles[index] > widest) {
-        widest = next - angles[index];
-        angle = (angles[index] + widest / 2) % circle;
-      }
-    }
-    return angle;
+    seat.lastSipRound = 0;
+    seat.sipStartedAt = null;
   }
 
   function vacantSeat() {
     const vacant = seats.find(seat => seat.id === 0);
     if (vacant) return vacant;
-    // Retain departures separately when a full room admits a replacement mid-animation.
-    if (seats.length < 64) {
-      const seat = makeSeat(scene, seatColors[0]);
+    if (seats.length < 32) {
+      const seat = makeSeat(scene, seatColors[0], furniture, chipSet);
       seats.push(seat);
       return seat;
     }
@@ -260,55 +226,64 @@ export function createPokerRoom3D(
   function updateDepartureCount() {
     viewport.dataset.leavingPlayerCount = String(seats.filter(seat => seat.departedAt !== null).length);
   }
-  for (const x of [-4.1, 4.1]) {
-    mesh(scene, new CylinderGeometry(.18, .24, .075, 24), material(softBlack), x, .06, -1.3);
-    mesh(scene, new CylinderGeometry(.035, .035, 1.7, 12),
-      new MeshStandardMaterial({ color: 0xae9162, metalness: .65, roughness: .32 }), x, .9, -1.3);
-    mesh(scene, new CylinderGeometry(.22, .32, .38, 32),
-      new MeshStandardMaterial({ color: 0xf2ddba, emissive: 0xffcc88, emissiveIntensity: .25, roughness: .9 }), x, 1.88, -1.3);
-    const lamp = new PointLight(0xffcb8e, 9, 5, 2);
-    lamp.position.set(x, 1.73, -1.3);
-    scene.add(lamp);
+  let pot: ReturnType<typeof createPotLayout> | undefined;
+  const chips = Array.from({ length: recentChipLimit }, () => {
+    const object = chipSet.make(seatColors[0]);
+    object.rotation.order = 'YXZ';
+    return { object, id: 0, start: new Vector3(), end: new Vector3(), yaw: 0, tilt: 0, launch: 0 };
+  });
+  const bank = Array.from({ length: archivedChipLimit }, () => chipSet.make(seatColors[0]));
+  function setLanding(target: Vector3, pose: PotChipPose) {
+    target.set(pose.x, feltHeight + pose.y, pose.z);
   }
-
-  // Individual history is bounded. Older tokens collect into the permanent bank at the rail.
-  const chips = Array.from({ length: 96 }, () => {
-    const object = makeChip(scene, seatColors[0]);
-    object.visible = false;
-    return { object, id: 0, start: new Vector3(), end: new Vector3(), launch: 0 };
-  });
-  const bank = Array.from({ length: 32 }, (_, index) => {
-    const object = makeChip(scene, seatColors[index % seatColors.length]);
-    object.position.set(2.38 + Math.floor(index / 8) * .23, 1.43 + index % 8 * .052, -.3);
-    object.visible = false;
-    return object;
-  });
-  const bankLabel = plaque(scene, 1.0, .34);
+  const bankLabel = plaque(scene, .32, .11);
   bankLabel.object.visible = false;
-  bankLabel.object.position.set(2.55, 2.05, -.3);
+  bankLabel.object.position.set(-.54, feltHeight + .056, .26);
+  bankLabel.object.rotation.x = -.28;
+  let chipsDirty = true;
   let highestChip = 0;
   let initialSnapshot = true;
   let frame = 0;
+  let idleTimer = 0;
   let stopped = false;
+  let inView = true;
+  let lastShadowUpdate = -Infinity;
+  let wasMoving = false;
+  let cameraMoved = false;
   let previousRound = 0;
-  let width = 800, height = 650;
+  let width = 800, height = 650, trayHeight = 66;
   let localPlayerId = 0;
+  let backstageOpen = false;
+  let commandsPending = false;
+  let lastRoom: RoomState | undefined;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const center = new Vector3();
   const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-  const console = createPokerConsole(viewport, onCommand, invalidate);
-  const cameraInput = createPokerCamera(camera, canvas, viewport, invalidate, onCameraState);
+  const console = createPokerConsole(viewport, onCommand);
+  const cameraInput = createPokerCamera(camera, canvas, viewport, () => {
+    cameraMoved = true;
+    invalidate();
+  }, onCameraState);
+  const pickLever = createLeverPicker(scene, camera, environment.secretLever);
+  const releaseLeverPointer = bindLeverPointer(canvas, (x, y) => {
+    if (commandsPending || console.coversPoint(x, y)) return false;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
+    return pickLever((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
+  }, () => onCommand('backstage'));
 
   function syncPlayerView() {
     for (const seat of seats) {
-      const visible = seat.id !== 0 && (!cameraInput.firstPerson || seat.id !== localPlayerId);
-      seat.actor.visible = seat.name.object.visible = visible;
+      const ownView = cameraInput.firstPerson && seat.id === localPlayerId;
+      seat.actor.setFirstPerson(ownView);
+      seat.name.object.visible = seat.id !== 0 && !ownView;
     }
   }
 
   function draw(now: number) {
     frame = 0;
-    let moving = false;
+    window.clearTimeout(idleTimer);
+    if (stopped || document.hidden || !inView) return;
+    let moving = false, chipMoving = false;
     for (const seat of seats) {
       if (!seat.id) continue;
       if (seat.departedAt !== null) {
@@ -318,76 +293,128 @@ export function createPokerRoom3D(
           continue;
         }
         seat.actor.setDeparture(progress);
-        seat.actor.body.localToWorld(seat.name.object.position.set(0, 2.03, 0));
+        seat.actor.placeName(seat.name.object.position);
         seat.name.object.quaternion.copy(camera.quaternion);
         (seat.name.object.material as MeshBasicMaterial).opacity = 1 - MathUtils.smoothstep(progress, .72, 1);
         moving = true;
         continue;
       }
-      const { x, z } = seat.actor.position;
-      seat.actor.body.localToWorld(seat.name.object.position.set(0, 2.03, 0));
+      seat.actor.setIdle(motion.matches ? null : now, seat.id);
+      if (seat.sipStartedAt !== null) {
+        const progress = motion.matches ? 1 : MathUtils.clamp((now - seat.sipStartedAt) / sipDuration, 0, 1);
+        seat.actor.setSip(progress);
+        if (progress === 1) seat.sipStartedAt = null;
+        else moving = true;
+      }
+      seat.actor.placeName(seat.name.object.position);
       seat.name.object.quaternion.copy(camera.quaternion);
-      if (seat.chip.visible) {
-        const progress = motion.matches ? 1 : Math.min(1, (now - seat.launch) / 620);
-        const travel = MathUtils.lerp(.77, .49, progress);
-        seat.chip.position.set(x * travel, 1.425 + Math.sin(progress * Math.PI) * .93, z * travel);
-        seat.chip.rotation.x = progress * Math.PI * 2;
-        moving ||= progress < 1;
+      if (chipsDirty) {
+        const progress = !seat.hasVoted ? 0 : motion.matches ? 1 : Math.min(1, (now - seat.launch) / 620);
+        if (progress < 1) {
+          seat.stacks.object.localToWorld(seat.chip.position.set(0, personalPileTop + chipThickness / 2, 0));
+          if (seat.hasVoted) {
+            seat.chip.position.lerp(seat.voteLanding, progress);
+            seat.chip.position.y += Math.sin(progress * Math.PI) * .12;
+            chipMoving = true;
+          }
+          seat.chip.rotation.set(progress * Math.PI * 2, progress * seat.voteYaw, 0, 'YXZ');
+        } else {
+          seat.chip.position.copy(seat.voteLanding);
+          seat.chip.rotation.set(0, seat.voteYaw, 0, 'YXZ');
+        }
       }
       if (seat.card.visible) {
         const progress = seat.value === null ? 0 : motion.matches ? 1 : Math.min(1, (now - seat.flip) / 440);
-        seat.card.position.set(x * .68, 1.426, z * .68);
-        seat.card.rotation.y = Math.atan2(camera.position.x - seat.card.position.x, camera.position.z - seat.card.position.z);
-        seat.card.rotation.x = (1 - progress) * Math.PI / 2;
+        seat.actor.localToWorld(seat.card.position.set(seatCard.x, 0, seatCard.z));
+        seat.card.position.y = feltHeight + cardThickness / 2 + .0006 + Math.sin(progress * Math.PI) * (cardLength / 2 + .012);
+        seat.card.rotation.y = seat.actor.rotation.y + Math.PI;
+        seat.card.rotation.x = (.5 - progress) * Math.PI;
         moving ||= seat.value !== null && progress < 1;
       }
     }
     updateDepartureCount();
-    for (const chip of chips) {
-      if (!chip.object.visible) continue;
-      const progress = motion.matches ? 1 : Math.min(1, (now - chip.launch) / 850);
-      chip.object.position.lerpVectors(chip.start, chip.end, progress);
-      chip.object.position.y += Math.sin(progress * Math.PI) * 1.45;
-      chip.object.rotation.set(progress * Math.PI * 4, chip.id * 2.39996, 0);
-      moving ||= progress < 1;
+    viewport.dataset.sippingPlayers = seats.filter(seat => seat.sipStartedAt !== null).map(seat => seat.id).join(',');
+    if (chipsDirty) {
+      for (const chip of chips) {
+        if (!chip.object.visible) continue;
+        const progress = motion.matches ? 1 : Math.min(1, (now - chip.launch) / 850);
+        if (progress < 1) {
+          chip.object.position.lerpVectors(chip.start, chip.end, progress);
+          chip.object.position.y += Math.sin(progress * Math.PI) * .30;
+          chip.object.rotation.set(progress * (Math.PI * 4 + chip.tilt), chip.yaw, 0);
+          chipMoving = true;
+        } else {
+          chip.object.position.copy(chip.end);
+          chip.object.rotation.set(chip.tilt, chip.yaw, 0);
+        }
+      }
+      chipSet.update();
+      chipsDirty = chipMoving;
     }
-    bankLabel.object.quaternion.copy(camera.quaternion);
+    moving ||= chipMoving;
 
+    const turning = cameraInput.advanceCamera(now, motion.matches);
+    const doorMoving = environment.update(camera, now);
+    if (seatingChanged) seatFurniture.place(seats.filter(seat => seat.id).map(seat => seat.actor));
+    if (seatingChanged || turning || cameraMoved) seatFurniture.updateView(camera, cameraInput.firstPerson);
+    seatingChanged = false;
+    const scoreboardPageIn = dealer.faceCamera(camera, now, environment.ceiling.visible);
+    moving ||= turning || doorMoving;
+    resolution.frame(now, moving || cameraMoved);
+    cameraMoved = false;
     renderer.setViewport(0, 0, width, height);
-    renderer.clear();
-    // The foreground hand shows the personal vote without a standing card obscuring the seated view.
-    const ownCard = cameraInput.firstPerson ? seats.find(seat => seat.id === localPlayerId)?.card : undefined;
-    const ownCardVisible = ownCard?.visible ?? false;
-    if (ownCard) ownCard.visible = false;
-    renderer.toneMapping = ACESFilmicToneMapping;
+    // Static furniture and small idle gestures can reuse their shadow map.
+    if (now - lastShadowUpdate >= (moving ? 90 : 800) || (wasMoving && !moving))
+      renderer.shadowMap.needsUpdate = true;
+    if (renderer.shadowMap.needsUpdate) lastShadowUpdate = now;
+    wasMoving = moving;
     renderer.render(scene, camera);
-    if (ownCard) ownCard.visible = ownCardVisible;
-    // The card tray keeps its original contrast, independent of room exposure.
-    renderer.toneMapping = NoToneMapping;
-    console.render(renderer);
     if (moving) invalidate();
+    else if (!motion.matches && seats.some(seat => seat.id !== 0))
+      idleTimer = window.setTimeout(invalidate, 1000 / 16);
+    else if (resolution.needsRestFrame)
+      idleTimer = window.setTimeout(invalidate, 360);
+    else if (Number.isFinite(scoreboardPageIn))
+      idleTimer = window.setTimeout(invalidate, Math.ceil(scoreboardPageIn));
   }
 
   function invalidate() {
-    if (!frame && !stopped) frame = requestAnimationFrame(draw);
+    if (!frame && !stopped && inView && !document.hidden) frame = requestAnimationFrame(draw);
   }
 
-  const resize = new ResizeObserver(() => {
-    width = viewport.clientWidth;
-    height = viewport.clientHeight;
-    if (!width || !height) return;
-    renderer.setDrawingBufferSize(width, height, Math.min(devicePixelRatio, 1.5));
-    cameraInput.resize(width, height);
-    console.resize(width, height);
+  function fitCanvas() {
+    const w = viewport.clientWidth, h = viewport.clientHeight;
+    if (!w || !h) return;
+    if (!resolution.resize(w, h, window.devicePixelRatio || 1)) return;
+    width = w; height = h;
+    trayHeight = console.bottomInset();
+    cameraInput.resize(width, height, trayHeight, 12, halfWidth);
     invalidate();
-  });
+  }
+  const resize = new ResizeObserver(fitCanvas);
   resize.observe(viewport);
-  motion.addEventListener('change', invalidate);
+  window.addEventListener('resize', fitCanvas);
+  const visibility = new IntersectionObserver(([entry]) => {
+    inView = entry.isIntersecting;
+    if (inView) invalidate();
+  });
+  visibility.observe(viewport);
+  document.addEventListener('visibilitychange', invalidate);
+  function onMotionPreference() {
+    if (motion.matches) environment.setBackstageOpen(backstageOpen, performance.now(), true);
+    invalidate();
+  }
+  motion.addEventListener('change', onMotionPreference);
   canvas.addEventListener('webglcontextlost', onUnavailable);
 
   return {
     update(room: RoomState, pending: boolean) {
+      commandsPending = pending;
+      // Pending requests toggle the strip before the next immutable room snapshot arrives.
+      if (room === lastRoom) { console.update(room, pending); return; }
+      lastRoom = room;
       const now = performance.now();
+      const layout = pot ??= createPotLayout(room.code);
       localPlayerId = room.playerId;
       if (room.round !== previousRound) {
         previousRound = room.round;
@@ -395,12 +422,35 @@ export function createPokerRoom3D(
       }
       const count = Math.min(32, room.players.length);
       viewport.dataset.playerCount = String(count);
-      const activeIds = new Set(room.players.slice(0, count).map(player => player.id));
+      const players = room.players.slice(0, count);
+      const activeIds = new Set(players.map(player => player.id));
+      const slots = players.map((player, index) => player.seatIndex ?? index);
+      const nextWidth = tableHalfWidth(Math.max(-1, ...slots));
+      if (nextWidth !== halfWidth) {
+        seatingChanged = true;
+        halfWidth = nextWidth;
+        furniture.setHalfWidth(halfWidth);
+        environment.setHalfWidth(halfWidth);
+        fitPendants(halfWidth);
+        const shadowWidth = Math.max(6, halfWidth + 1.1);
+        key.shadow.camera.left = -shadowWidth;
+        key.shadow.camera.right = shadowWidth;
+        key.shadow.camera.updateProjectionMatrix();
+      }
+      cameraInput.resize(width, height, trayHeight, 12, halfWidth, slots.every(slot => slot < 2));
       const departures: string[] = [];
       for (const seat of seats) {
-        if (!seat.id || activeIds.has(seat.id) || seat.departedAt !== null) continue;
+        if (!seat.id || activeIds.has(seat.id)) continue;
+        // A new arrival may reclaim a chair before its departure animation has finished.
+        if (slots.includes(seat.slot)) {
+          if (seat.departedAt === null) departures.push(seat.lastName);
+          clearSeat(seat);
+          continue;
+        }
+        if (seat.departedAt !== null) continue;
         departures.push(seat.lastName);
-        seat.card.visible = seat.chip.visible = false;
+        seat.card.visible = seat.chip.visible = seat.stacks.object.visible = false;
+        seat.sipStartedAt = null;
         seat.hasVoted = false;
         seat.value = null;
         if (motion.matches) clearSeat(seat);
@@ -409,101 +459,144 @@ export function createPokerRoom3D(
           seat.name.paint(seat.lastName, 'LEFT THE ROOM');
         }
       }
-      // Keep existing positions and scales on departure; fill an empty gap for new arrivals.
-      seatCapacity = Math.max(seatCapacity, count);
-      const seatWidth = seatCapacity > 12 ? Math.max(.55, 12 / seatCapacity) : 1;
-      room.players.slice(0, count).forEach((player, index) => {
+      players.forEach((player, index) => {
         let seat = seats.find(seat => seat.id === player.id);
         if (!seat) {
           seat = vacantSeat();
           if (!seat) return;
-          seat.angle = initialSnapshot ? Math.PI / 2 + index * 2 * Math.PI / count : nextSeatAngle();
-          seat.actor.position.set(Math.cos(seat.angle) * 3.85, .07, Math.sin(seat.angle) * 2.66);
-          seat.actor.resetPose();
+          seatingChanged = true;
+          seat.actor.name = 'Player ' + player.id;
           seat.setColor(seatColors[(player.id - 1) % seatColors.length]);
           seat.id = player.id;
         } else if (seat.departedAt !== null) {
           seat.departedAt = null;
-          seat.actor.resetPose();
+          seat.actor.setDeparture(0);
           (seat.name.object.material as MeshBasicMaterial).opacity = 1;
         }
         seat.actor.visible = seat.name.object.visible = true;
-        seat.actor.scale.set(seatWidth, 1, seatWidth);
-        seat.card.scale.setScalar(Math.max(.7, seatWidth));
-        seat.name.object.scale.setScalar(Math.max(.7, seatWidth));
-        center.set(0, seat.actor.position.y, 0);
-        seat.actor.lookAt(center);
-        if (player.hasVoted && (!seat.hasVoted || seat.id !== player.id)) seat.launch = now;
+        if (seat.slot !== slots[index]) seatingChanged = true;
+        seat.slot = slots[index];
+        const votePose = layout.vote(seat.slot);
+        setLanding(seat.voteLanding, votePose);
+        seat.voteYaw = votePose.yaw;
+        positionSeat(seat.actor, seat.slot, halfWidth);
+        seat.actor.dress(player.appearance ?? defaultPreviewAppearance);
+        // The opening room snapshot is a baseline. Subsequent polls can
+        // include a player who joined and voted in the same interval.
+        const sipRound = player.lastSipRound ?? (player.hasVoted ? room.round : seat.lastSipRound);
+        if (!initialSnapshot && sipRound > seat.lastSipRound && !motion.matches) seat.sipStartedAt = now;
+        seat.lastSipRound = sipRound;
+        if (player.hasVoted && !seat.hasVoted) seat.launch = initialSnapshot ? now - 620 : now;
         const value = room.revealed ? player.vote : null;
         if (value !== null && (value !== seat.value || seat.id !== player.id)) {
           seat.drawVote(value);
-          seat.flip = now;
+          seat.flip = initialSnapshot ? now - 440 : now;
         }
         seat.id = player.id;
         seat.lastName = player.name;
-        seat.actor.setMood(player.hasVoted ? room.revealed ? 'revealed' : 'ready' : 'thinking');
-        seat.hasVoted = seat.card.visible = seat.chip.visible = player.hasVoted;
+        seat.hasVoted = seat.card.visible = player.hasVoted;
+        seat.stacks.object.visible = seat.chip.visible = true;
         seat.value = value;
-        seat.name.paint(player.name + (player.id === room.playerId ? ' · YOU' : ''),
-          (player.id === room.hostId ? 'HOST · ' : '') + (value ?? (player.hasVoted ? 'READY' : 'THINKING')),
+        seat.name.paint(player.name,
+          [player.id === room.playerId && 'You', player.id === room.hostId && 'Host',
+            value ?? (player.hasVoted ? 'Ready' : 'Thinking')].filter(Boolean).join(' · '),
           player.id === room.playerId);
       });
       updateDepartureCount();
       const ownSeat = seats.find(seat => seat.id === localPlayerId && seat.departedAt === null);
-      const ownEye = ownSeat ? ownSeat.actor.body.localToWorld(new Vector3(0, 1.52, .36)) : null;
-      cameraInput.setSeat(ownEye);
+      const ownEye = ownSeat?.actor.getEye() ?? null;
+      const peer = count === 2 ? seats.find(seat => seat.id && seat.id !== localPlayerId && seat.departedAt === null) : null;
+      const focus = dealer.eye.clone();
+      const peerEye = peer?.actor.getEye();
+      if (peerEye) focus.lerp(peerEye, .68);
+      else if (ownSeat && count > 2) {
+        // On a long side, looking straight at the dealer can point through the next player's head.
+        // Start facing across the felt, partway toward the centre of the game.
+        ownSeat.actor.localToWorld(focus.set(0, 1.27, 2.4));
+        focus.x *= .55;
+        focus.z *= .55;
+      }
+      cameraInput.setSeat(ownEye, focus);
+      const open = room.backstageOpen === true;
+      if (initialSnapshot || open !== backstageOpen) {
+        backstageOpen = open;
+        environment.setBackstageOpen(open, now, initialSnapshot || motion.matches);
+      }
       syncPlayerView();
 
       const events = room.chipTosses ?? [];
+      const archived = Math.max(0, (room.chipTossCount ?? 0) - events.length);
       const retained = new Set(events.map(event => event.id));
       for (const chip of chips) {
         if (!retained.has(chip.id)) { chip.id = 0; chip.object.visible = false; }
       }
       for (const event of events) {
-        if (chips.some(chip => chip.id === event.id)) continue;
-        const chip = chips.find(item => !item.id);
+        const present = chips.find(chip => chip.id === event.id);
+        const chip = present ?? chips.find(item => !item.id);
         if (!chip) break;
+        if (present) continue;
+        const pose = layout.toss(event.id);
+        setLanding(chip.end, pose);
+        chip.yaw = pose.yaw;
+        chip.tilt = pose.tilt;
         chip.id = event.id;
         chip.object.visible = true;
-        const angle = event.id * 2.399963;
-        const radius = 1.0 + ((event.id * 31) % 43) / 43 * 1.45;
-        chip.end.set(Math.cos(angle) * radius, 1.43 + Math.floor(((event.id * 17) % 13) / 7) * .04,
-          Math.sin(angle) * radius * .53);
         const source = seats.find(seat => seat.id === event.playerId && seat.departedAt === null);
-        chip.start.copy(source ? source.actor.position : new Vector3(Math.cos(event.playerId) * 3.6, 1.6, Math.sin(event.playerId) * 2.5));
-        chip.start.y = 1.6;
+        if (source) source.stacks.object.localToWorld(chip.start.set(0,
+          personalPileTop + chipThickness / 2 + (source.hasVoted ? 0 : chipThickness), 0));
+        else chip.start.copy(chip.end);
         chip.launch = initialSnapshot || event.id <= highestChip ? now - 1000 : now;
-        const color = seatColors[(event.playerId - 1) % seatColors.length];
-        [chip.object.children[0], chip.object.children[2]].forEach(object => {
-          ((object as Mesh).material as MeshStandardMaterial).color.setHex(color);
-        });
+        chip.object.color = seatColors[(event.playerId - 1) % seatColors.length];
       }
-      const archived = Math.max(0, (room.chipTossCount ?? 0) - events.length);
-      const bankSize = archived ? Math.min(32, Math.max(1, Math.ceil(Math.log2(archived + 1) * 4))) : 0;
-      bank.forEach((chip, index) => { chip.visible = index < bankSize; });
+      // The API keeps only the latest players' colors. Older visible throws use a
+      // consistent color and retain their resting places as the event window advances.
+      bank.forEach((chip, index) => {
+        const id = archived - index;
+        chip.visible = id > 0;
+        if (!chip.visible) return;
+        const pose = layout.toss(id);
+        setLanding(chip.position, pose);
+        chip.rotation.set(pose.tilt, pose.yaw, 0, 'YXZ');
+        chip.color = seatColors[(id - 1) % seatColors.length];
+      });
       bankLabel.object.visible = archived > 0;
-      bankLabel.paint(format.format(archived), 'IN THE BANK');
+      bankLabel.paint(format.format(room.chipTossCount ?? 0), 'IN THE POT');
       highestChip = Math.max(highestChip, room.chipTossCount ?? 0);
       initialSnapshot = false;
+      chipsDirty = true;
+      renderer.shadowMap.needsUpdate = true;
+      dealer.update(room);
       console.update(room, pending);
       if (departures.length) console.announceDeparture(departures);
       invalidate();
     },
     setFirstPerson(value: boolean) {
       cameraInput.setFirstPerson(value);
+      renderer.shadowMap.needsUpdate = true;
       syncPlayerView();
       invalidate();
     },
     zoomBy(factor: number) { cameraInput.zoomBy(factor); },
+    viewSet(value: boolean) { cameraInput.viewSet(value && backstageOpen, performance.now(), motion.matches); },
     resetView() { cameraInput.resetView(); },
     dispose() {
       stopped = true;
       cancelAnimationFrame(frame);
+      window.clearTimeout(idleTimer);
       resize.disconnect();
-      motion.removeEventListener('change', invalidate);
+      visibility.disconnect();
+      window.removeEventListener('resize', fitCanvas);
+      document.removeEventListener('visibilitychange', invalidate);
+      motion.removeEventListener('change', onMotionPreference);
       canvas.removeEventListener('webglcontextlost', onUnavailable);
+      releaseLeverPointer();
       cameraInput.dispose();
+      seatFurniture.dispose();
       console.dispose();
+      dealer.dispose();
+      chipSet.dispose();
+      for (const seat of seats) seat.actor.vacate();
+      environment.dispose();
       releaseMeshes(scene);
       key.shadow.dispose();
       reflections.dispose();
@@ -513,6 +606,7 @@ export function createPokerRoom3D(
       delete viewport.dataset.chipCount;
       delete viewport.dataset.playerCount;
       delete viewport.dataset.leavingPlayerCount;
+      delete viewport.dataset.sippingPlayers;
     },
   };
 }

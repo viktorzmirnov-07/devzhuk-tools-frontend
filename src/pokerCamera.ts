@@ -1,10 +1,26 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { baseTableHalfWidth, dealerZ, feltHeight, floorHeight, tableHalfDepth } from './pokerFurniture';
+import { scoreboardTop, scoreboardWidth, scoreboardZ } from './pokerScoreboard';
 
 export interface PokerCameraState {
   firstPerson: boolean;
+  viewingSet: boolean;
   canZoomIn: boolean;
   canZoomOut: boolean;
+}
+
+// Centre the opening shot between the felt and the four hanging screens.
+export const tableViewHeight = 1.26;
+
+interface CameraShot {
+  target: Vector3;
+  eye: Vector3;
+  rotated: boolean;
+  distance: number;
+  yaw: number;
+  pitch: number;
+  fov: number;
 }
 
 /** Camera input is isolated from room snapshots so votes and chips cannot reframe the scene. */
@@ -16,36 +32,51 @@ export function createPokerCamera(
   onState?: (state: PokerCameraState) => void,
 ) {
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 1.05, 0);
+  controls.target.set(0, tableViewHeight, 0);
   controls.enablePan = false;
   controls.enableZoom = true;
   controls.enableDamping = false;
-  // Move the orbit camera in the drag direction.
-  controls.rotateSpeed = -1;
+  // Apply each drag axis separately below. OrbitControls still handles zoom and its limits.
+  controls.enableRotate = false;
   controls.minPolarAngle = 0;
-  controls.maxPolarAngle = Math.PI;
-  controls.minDistance = 6;
+  controls.maxPolarAngle = MathUtils.degToRad(85);
+  controls.minDistance = 2.25;
   controls.maxDistance = 40;
   controls.zoomSpeed = .8;
   controls.update();
   let firstPerson = false;
+  let orbitRotated = false;
   let initialized = false;
   let width = 800, height = 650, sceneBottom = 210, sceneHeight = 428;
   let eyePosition: Vector3 | null = null;
+  let oppositeEye: Vector3 | null = null;
   let fpvYaw = 0, fpvPitch = 0, fpvFov = 70;
   let stateKey = '';
   let quiet = false;
   let fittedDistance = 0;
+  let tableView: CameraShot | null = null;
+  let transition: { from: CameraShot; to: CameraShot; start: number } | null = null;
   let savedOrbit: { position: Vector3; target: Vector3; quaternion: typeof camera.quaternion } | null = null;
   const pointers = new Map<number, { x: number; y: number }>();
   let pinchDistance = 0;
-  const framePoints: Vector3[] = [];
-  for (let index = 0; index < 64; index++) {
-    const angle = index * Math.PI / 32;
-    framePoints.push(new Vector3(Math.cos(angle) * 4.7, -.06, Math.sin(angle) * 3.25));
-    for (const dx of [-.5, .5]) for (const dz of [-.5, .5]) for (const y of [0, 2.8])
-      framePoints.push(new Vector3(Math.cos(angle) * 3.85 + dx, y, Math.sin(angle) * 2.66 + dz));
+  let tableWidth = baseTableHalfWidth;
+  let endSeatsOnly = true;
+  function occupiedBounds(halfWidth: number, onlyEnds: boolean) {
+    const points = [
+      new Vector3(0, floorHeight + 1.37, dealerZ + .25),
+      new Vector3(0, floorHeight, dealerZ - .25),
+    ];
+    for (const side of [-1, 1]) for (const end of [-1, 1]) {
+      points.push(new Vector3(side * scoreboardWidth / 2, scoreboardTop + .025, scoreboardZ + end * scoreboardWidth / 2));
+      points.push(new Vector3(end * halfWidth, feltHeight, side * tableHalfDepth));
+      for (const y of [floorHeight, 1.55]) {
+        points.push(new Vector3(end * (halfWidth + .46), y, side * .27));
+        if (!onlyEnds) points.push(new Vector3(end * (halfWidth - .15), y, side * (tableHalfDepth + .47)));
+      }
+    }
+    return points;
   }
+  let framePoints = occupiedBounds(tableWidth, endSeatsOnly);
 
   function maximumFirstPersonFov() {
     // Limit vertical perspective on tall phones while retaining a useful horizontal field of view.
@@ -57,6 +88,7 @@ export function createPokerCamera(
     const distance = camera.position.distanceTo(controls.target);
     const state = {
       firstPerson,
+      viewingSet: !!tableView,
       canZoomIn: firstPerson ? fpvFov > 35.01 : distance > controls.minDistance + .01,
       canZoomOut: firstPerson ? fpvFov < maximumFirstPersonFov() - .01 : distance < controls.maxDistance - .01,
     };
@@ -107,6 +139,15 @@ export function createPokerCamera(
     controls.update();
   }
 
+  function openingDirection() {
+    const extended = MathUtils.smoothstep(tableWidth, baseTableHalfWidth, 2.56);
+    const portrait = 1 - MathUtils.smoothstep(width / sceneHeight, .82, 1.16);
+    // View a long table more nearly end-on in portrait, using the height of the phone.
+    return new Vector3(1.2 + .85 * extended, 4.5 + 1.3 * extended, 10)
+      .lerp(new Vector3(2.1 + 7.9 * extended, 4.5 + 9.5 * extended, 10 - 6.2 * extended), portrait)
+      .normalize();
+  }
+
   function applyLook() {
     camera.lookAt(camera.position.clone().add(new Vector3(
       Math.sin(fpvYaw) * Math.cos(fpvPitch), Math.sin(fpvPitch), Math.cos(fpvYaw) * Math.cos(fpvPitch),
@@ -114,13 +155,78 @@ export function createPokerCamera(
     publish();
   }
 
+  function captureShot(): CameraShot {
+    const offset = camera.position.clone().sub(controls.target);
+    return {
+      target: controls.target.clone(), eye: camera.position.clone(), rotated: orbitRotated,
+      distance: offset.length(), fov: fpvFov,
+      yaw: firstPerson ? fpvYaw : Math.atan2(offset.x, offset.z),
+      pitch: firstPerson ? fpvPitch : Math.atan2(offset.y, Math.hypot(offset.x, offset.z)),
+    };
+  }
+
+  function filmSetShot(): CameraShot {
+    const target = new Vector3(0, 1.22, 4.35);
+    // An aisle viewpoint clears the row of seated players at a full table.
+    const eye = new Vector3(.10, 1.53, 1.55);
+    const ray = target.clone().sub(eye);
+    // Frame the 4.24 m opening above the tray, including on tall phones.
+    const distance = Math.max(4.4, 2.25 * sceneHeight / (width * Math.tan(Math.PI / 10)));
+    return {
+      target, eye, distance, rotated: true, fov: width < height ? 78 : 54,
+      yaw: firstPerson ? Math.atan2(ray.x, ray.z) : Math.PI - .08,
+      pitch: firstPerson ? Math.atan2(ray.y, Math.hypot(ray.x, ray.z)) : .14,
+    };
+  }
+
+  function advanceCamera(now: number, immediate: boolean) {
+    if (!transition) return false;
+    const { from, to, start } = transition;
+    const t = immediate ? 1 : MathUtils.smoothstep(now - start, 0, 680);
+    const turn = Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw));
+    const yaw = from.yaw + turn * t, pitch = MathUtils.lerp(from.pitch, to.pitch, t);
+    if (firstPerson) {
+      camera.position.lerpVectors(from.eye, to.eye, t);
+      fpvYaw = yaw;
+      fpvPitch = pitch;
+      fpvFov = MathUtils.lerp(from.fov, to.fov, t);
+      projection();
+      applyLook();
+    } else {
+      const distance = MathUtils.lerp(from.distance, to.distance, t);
+      controls.target.lerpVectors(from.target, to.target, t);
+      camera.position.setFromSphericalCoords(distance, Math.PI / 2 - pitch, yaw).add(controls.target);
+      controls.update();
+    }
+    if (t === 1) {
+      transition = null;
+      // OrbitControls may suppress its change event for the last fraction of a pixel.
+      publish();
+    }
+    return t < 1;
+  }
+
+  function viewSet(value: boolean, now: number, immediate: boolean) {
+    if (value === !!tableView) return;
+    const from = captureShot();
+    const to = value ? filmSetShot() : tableView!;
+    tableView = value ? transition?.to ?? from : null;
+    transition = { from, to, start: now };
+    orbitRotated = to.rotated;
+    clearPointers();
+    advanceCamera(now, immediate);
+    publish();
+  }
+
   function resetFirstPerson() {
     if (!eyePosition) return;
     camera.position.copy(eyePosition);
-    const towardTable = new Vector3(0, 1.48, 0).sub(camera.position);
-    fpvYaw = Math.atan2(towardTable.x, towardTable.z);
-    fpvPitch = Math.atan2(towardTable.y, Math.hypot(towardTable.x, towardTable.z));
-    fpvFov = width < height ? 85 : 70;
+    // Look across the table at eye level, with room for the felt below.
+    const dx = (oppositeEye?.x ?? 0) - eyePosition.x, dz = (oppositeEye?.z ?? 0) - eyePosition.z;
+    fpvYaw = Math.atan2(dx, dz);
+    const elevation = Math.atan2((oppositeEye?.y ?? eyePosition.y) - eyePosition.y, Math.hypot(dx, dz));
+    fpvPitch = MathUtils.clamp(elevation, -.2, .2) + MathUtils.degToRad(4);
+    fpvFov = width < height ? 85 : 76;
     projection();
     applyLook();
   }
@@ -133,6 +239,7 @@ export function createPokerCamera(
 
   function zoomBy(factor: number) {
     if (!Number.isFinite(factor) || factor <= 0) return;
+    transition = null;
     if (firstPerson) {
       fpvFov = MathUtils.clamp(fpvFov * factor, 35, maximumFirstPersonFov());
       projection();
@@ -144,11 +251,15 @@ export function createPokerCamera(
   }
 
   function onPointerDown(event: PointerEvent) {
-    if (!firstPerson || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (event.pointerType !== 'touch') {
+      const panModifier = event.ctrlKey || event.metaKey || event.shiftKey;
+      const rotateButton = !firstPerson && panModifier ? 2 : 0;
+      if (event.button !== rotateButton) return;
+    }
     event.preventDefault();
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    canvas.setPointerCapture(event.pointerId);
-    if (pointers.size === 2) {
+    if (firstPerson) canvas.setPointerCapture(event.pointerId);
+    if (firstPerson && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
     }
@@ -156,28 +267,38 @@ export function createPokerCamera(
 
   function onPointerMove(event: PointerEvent) {
     const previous = pointers.get(event.pointerId);
-    if (!firstPerson || !previous) return;
+    if (!previous) return;
+    transition = null;
     event.preventDefault();
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size >= 2) {
+      if (!firstPerson) return; // OrbitControls owns the two-finger dolly.
       const [a, b] = [...pointers.values()];
       const distance = Math.hypot(a.x - b.x, a.y - b.y);
       if (pinchDistance > 0 && distance > 0) zoomBy(pinchDistance / distance);
       pinchDistance = distance;
-    } else {
+    } else if (firstPerson) {
       fpvYaw += (event.clientX - previous.x) * .005;
-      fpvPitch = MathUtils.clamp(fpvPitch + (event.clientY - previous.y) * .004, -1.1, .75);
+      // Seats beside the dealer look almost straight up at the overhead screen.
+      fpvPitch = MathUtils.clamp(fpvPitch + (event.clientY - previous.y) * .004, -1.1, 1.45);
       applyLook();
+    } else {
+      const radiansPerPixel = Math.PI * 2 / canvas.clientHeight;
+      const dx = event.clientX - previous.x, dy = event.clientY - previous.y;
+      if (dx || dy) orbitRotated = true;
+      if (dx) controls.rotateLeft(-dx * radiansPerPixel);
+      if (dy) controls.rotateUp(-dy * radiansPerPixel);
     }
   }
 
   function onPointerUp(event: PointerEvent) {
     pointers.delete(event.pointerId);
     pinchDistance = 0;
-    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (firstPerson && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
   }
 
   function onWheel(event: WheelEvent) {
+    transition = null;
     if (!firstPerson) return;
     event.preventDefault();
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
@@ -194,43 +315,62 @@ export function createPokerCamera(
 
   return {
     get firstPerson() { return firstPerson; },
-    resize(w: number, h: number, bottom = 210, top = 12) {
-      if (initialized && width === w && height === h && sceneBottom === bottom && sceneHeight === Math.max(1, h - bottom - top)) return;
+    advanceCamera, viewSet,
+    resize(w: number, h: number, bottom = 210, top = 12, halfWidth = tableWidth, onlyEnds = endSeatsOnly) {
+      if (initialized && width === w && height === h && sceneBottom === bottom && tableWidth === halfWidth
+        && endSeatsOnly === onlyEnds && sceneHeight === Math.max(1, h - bottom - top)) return;
       const orbitPosition = firstPerson && savedOrbit ? savedOrbit.position : camera.position;
       const orbitTarget = firstPerson && savedOrbit ? savedOrbit.target : controls.target;
       const oldOffset = orbitPosition.clone().sub(orbitTarget);
       const zoomRatio = initialized ? oldOffset.length() / framingDistance(oldOffset.clone().normalize(), orbitTarget) : 1;
+      tableWidth = halfWidth;
+      endSeatsOnly = onlyEnds;
+      framePoints = occupiedBounds(halfWidth, onlyEnds);
       width = w; height = h; sceneBottom = bottom; sceneHeight = Math.max(1, height - bottom - top);
       quiet = true;
-      if (!initialized) {
-        fit((width < 540 ? new Vector3(10.6, 7, 2) : new Vector3(1.6, 7, 10.6)).normalize());
+      if (tableView) {
+        transition = { from: captureShot(), to: filmSetShot(), start: 0 };
+        advanceCamera(0, true);
+      } else if (!initialized) {
+        fit(openingDirection());
         initialized = true;
       } else if (!firstPerson) {
-        const offset = camera.position.clone().sub(controls.target);
-        const direction = offset.normalize();
+        const direction = orbitRotated ? camera.position.clone().sub(controls.target).normalize() : openingDirection();
         fit(direction);
         camera.position.copy(controls.target).addScaledVector(direction,
           MathUtils.clamp(fittedDistance * zoomRatio, controls.minDistance, controls.maxDistance));
         controls.update();
       } else if (savedOrbit) {
-        const offset = savedOrbit.position.clone().sub(savedOrbit.target);
-        const direction = offset.normalize();
+        const direction = orbitRotated ? savedOrbit.position.clone().sub(savedOrbit.target).normalize() : openingDirection();
         fittedDistance = framingDistance(direction, savedOrbit.target);
         controls.maxDistance = Math.max(24, fittedDistance * 2);
         savedOrbit.position.copy(savedOrbit.target).addScaledVector(direction,
           MathUtils.clamp(fittedDistance * zoomRatio, controls.minDistance, controls.maxDistance));
+        const restored = camera.clone();
+        restored.position.copy(savedOrbit.position);
+        restored.lookAt(savedOrbit.target);
+        savedOrbit.quaternion.copy(restored.quaternion);
       }
       projection();
       quiet = false;
       publish();
     },
-    setSeat(eye: Vector3 | null) {
+    setSeat(eye: Vector3 | null, peerEye: Vector3 | null = null) {
       const firstSeat = eyePosition === null;
+      // Keep a first-person viewer in their chair when another table bay opens.
+      const moved = firstPerson && eyePosition && eye && eye.distanceToSquared(eyePosition) > .09;
       eyePosition = eye?.clone() ?? null;
+      oppositeEye = peerEye;
       if (firstSeat && firstPerson && eyePosition) resetFirstPerson();
+      else if (moved && eyePosition) {
+        if (tableView) tableView.eye.copy(eyePosition);
+        else { camera.position.copy(eyePosition); applyLook(); }
+      }
     },
     setFirstPerson(value: boolean) {
       if (value === firstPerson || (value && !eyePosition)) return;
+      if (tableView) viewSet(false, 0, true);
+      transition = null;
       clearPointers();
       if (value) {
         savedOrbit = { position: camera.position.clone(), target: controls.target.clone(), quaternion: camera.quaternion.clone() };
@@ -255,12 +395,15 @@ export function createPokerCamera(
     },
     zoomBy,
     resetView() {
+      transition = null;
+      tableView = null;
       clearPointers();
       if (firstPerson) resetFirstPerson();
       else {
         quiet = true;
-        controls.target.set(0, 1.05, 0);
-        fit((width < 540 ? new Vector3(10.6, 7, 2) : new Vector3(1.6, 7, 10.6)).normalize());
+        controls.target.set(0, tableViewHeight, 0);
+        orbitRotated = false;
+        fit(openingDirection());
         projection();
         quiet = false;
         publish();

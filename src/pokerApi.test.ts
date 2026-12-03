@@ -15,7 +15,7 @@ test('room entry waits for the shared browser lock before sending a join', async
   }) };
   let release: () => Promise<unknown>;
   Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
-  const fetchMock = vi.fn(async () => Response.json({ code: '012345ABCD', token: 'A'.repeat(64), room: {} }));
+  const fetchMock = vi.fn(async () => Response.json({ code: '012345ABCD', token: 'A'.repeat(64), room: { players: [] } }));
   vi.stubGlobal('fetch', fetchMock);
   const joined = enterRoom('Alex', '012345ABCD');
   expect(locks.request).toHaveBeenCalledWith('planning-poker-entry', expect.any(Function));

@@ -2,7 +2,7 @@
 
 This public React 19 frontend contains Planning Poker, a word and character counter, and a JSON converter. All three tools open from the home page. Planning Poker invites keep the room code in the query string and use `#poker` to open the tool.
 
-Planning Poker supports named games, four preset decks, custom decks, and optional automatic reveal. Only the host can transfer the role. Numeric cards contribute to the displayed average after reveal. Text counting and JSON conversions run in the browser. JSON-to-CSV expects an array of flat objects, and CSV-to-JSON uses the first row for column names and preserves cell values as strings.
+Planning Poker supports named games, four preset decks, custom decks, and optional automatic reveal. Only the host can transfer the role. Text counting and JSON conversions run in the browser. JSON-to-CSV expects an array of flat objects, and CSV-to-JSON uses the first row for column names and preserves cell values as strings.
 
 ## Local development
 
@@ -14,6 +14,22 @@ npm start
 ```
 
 Open `http://localhost:3000`. The Vite dev server proxies `/api` to the ASP.NET API at `http://localhost:5078`. Set `POKER_PROXY_TARGET` if the local API uses a different address. `npm test` runs the frontend tests, and `npm run build` checks TypeScript and writes the production bundle to `build/`. Use the Node version in `.nvmrc`.
+
+### Multiplayer characters
+
+Open a room at `/#poker` and choose **Enter 3D**. The room toolbar gives you direct access to **FPV**, **Your character**, and **Exit 3D**. Choose **Your character** (the person icon on phones) to change your appearance for everyone in the room. The browser remembers your look for future games. Each player's first vote in a round triggers a shared cocktail sip. Changing or clearing that vote preserves the gesture history.
+
+Use **Enter fullscreen** beside **Controls** to expand the room. In orbit view, drag down to lower the camera or up to raise it. Use **Exit fullscreen** or press **Escape** to return.
+
+After reveal, the scoreboard shows the numeric mean rounded to the nearest card in the room’s deck. An exact tie rounds to the higher card. Non-numeric cards do not contribute to the mean. A matching named estimate such as M can also be shown. Hover, focus or tap a vote count above the scene to see the players who chose it.
+
+For two seats on one computer, create the room in a regular window and open its invite link in a private window or a second browser profile. Tabs sharing a visitor cookie resume the same seat.
+
+### Two-seat poker lounge preview
+
+Open `http://localhost:3000/#poker-preview` or follow **Try the two-seat 3D preview** in the poker lobby. The preview runs in the browser with a simulated second player. In **Your character**, choose Woman or Man, then select clothing, a hairstyle, colors, headwear and glasses. The men's wardrobe also includes facial hair. The portrait shows each change and the browser remembers a separate look for each character. The same editor is available in multiplayer, where other players see your selected look. Your first vote each round triggers the cocktail sip.
+
+To try it on a phone connected to the same Wi-Fi, start Vite with `npm start -- --host 0.0.0.0` and open the network address it prints with `/#poker-preview` at the end.
 
 ## Azure deployment
 

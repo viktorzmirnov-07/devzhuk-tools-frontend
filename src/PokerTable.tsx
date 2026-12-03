@@ -1,12 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RoomState, TableAction } from './pokerApi';
 import type { WorldCommand } from './PokerRoom3D';
 import { numericEstimate } from './pokerDecks';
+import { getDealerResults } from './pokerRoundResults';
 import PokerScene from './PokerScene';
+import PokerAppearanceFields from './PokerAppearanceFields';
+import { defaultPreviewAppearance, loadPokerAppearance, normalizePokerAppearance, samePokerAppearance,
+  savePokerAppearance, type PreviewAppearance } from './pokerPreviewAppearance';
 import './PokerTable.css';
 
-const formatEstimate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const tableViewKey = 'planning-poker.table-view';
+const formatEstimate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+
+type WardrobeEdit = { look: PreviewAppearance; otherModel?: PreviewAppearance; previousPreference: PreviewAppearance; record: string | null };
+
+function restoreWardrobeEdit(key: string): WardrobeEdit | null {
+  try {
+    const record = localStorage.getItem(key);
+    const pending = JSON.parse(record || 'null');
+    if (!pending?.look || !['guest', 'regular'].includes(pending.look.model)) return null;
+    const previousPreference = normalizePokerAppearance(pending.previousPreference);
+    if (!samePokerAppearance(previousPreference, loadPokerAppearance())) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    return { record, previousPreference, look: normalizePokerAppearance(pending.look),
+      otherModel: pending.otherModel ? normalizePokerAppearance(pending.otherModel) : undefined };
+  } catch { return null; }
+}
+
+function isCurrentEdit(key: string, edit: WardrobeEdit) {
+  try { return edit.record === null || localStorage.getItem(key) === edit.record; }
+  catch { return true; }
+}
 
 function prefers3D() {
   try {
@@ -29,6 +55,7 @@ interface PokerTableProps {
   reconnecting: boolean;
   error: string;
   onLeave: () => void;
+  onChangeAppearance: (appearance: PreviewAppearance) => Promise<void>;
   onAction: (action: TableAction, details?: object) => void;
 }
 
@@ -51,22 +78,106 @@ function StoryEditor({ story, pending, onSave }: {
   );
 }
 
-export default function PokerTable({ room, pending, reconnecting, error, onLeave, onAction }: PokerTableProps) {
+export default function PokerTable({ room, pending, reconnecting, error, onLeave, onAction, onChangeAppearance }: PokerTableProps) {
   const [copyStatus, setCopyStatus] = useState('');
   const [show3D, setShow3D] = useState(prefers3D);
   const [panel, setPanel] = useState<'room' | 'story' | 'players' | null>(null);
+  const [editingCharacter, setEditingCharacter] = useState(false);
+  const editKey = 'planning-poker.wardrobe-edit.' + room.code + '.' + room.playerId;
+  const [draft, setDraft] = useState(() => restoreWardrobeEdit(editKey));
+  const draftAppearance = draft?.look;
+  const [appearanceError, setAppearanceError] = useState('');
+  const queuedAppearance = useRef(draft);
+  const savingAppearance = useRef(false);
+  const mounted = useRef(false);
+  const workspace = useRef<HTMLElement>(null);
+  const characterButton = useRef<HTMLButtonElement>(null);
+  const myAppearance = room.players.find(player => player.id === room.playerId)?.appearance ?? defaultPreviewAppearance;
+  const displayedRoom = draftAppearance ? {
+    ...room,
+    players: room.players.map(player => player.id === room.playerId ? { ...player, appearance: draftAppearance } : player),
+  } : room;
+
+  useEffect(() => {
+    function resume() { mounted.current = true; void shareQueuedLook(); }
+    function pause() { mounted.current = false; }
+    resume();
+    window.addEventListener('pagehide', pause);
+    window.addEventListener('pageshow', resume);
+    return () => {
+      pause();
+      window.removeEventListener('pagehide', pause);
+      window.removeEventListener('pageshow', resume);
+    };
+  }, []);
+
+  function changeLook(look: PreviewAppearance) {
+    const previous = queuedAppearance.current?.look ?? myAppearance;
+    const otherModel = previous.model !== look.model ? previous : queuedAppearance.current?.otherModel;
+    const previousPreference = loadPokerAppearance();
+    const edit: WardrobeEdit = { look, otherModel, previousPreference, record: null };
+    // Record the latest choice before starting a request. Closing the tab can interrupt the whole queue.
+    try {
+      const record = JSON.stringify({ look, otherModel, previousPreference });
+      localStorage.setItem(editKey, record);
+      edit.record = record;
+    } catch { /* Keep editing in memory. */ }
+    queuedAppearance.current = edit;
+    setDraft(edit);
+    setAppearanceError('');
+    void shareQueuedLook();
+  }
+
+  async function shareQueuedLook() {
+    if (savingAppearance.current) return;
+    savingAppearance.current = true;
+    let confirmed: WardrobeEdit | null = null;
+    while (queuedAppearance.current && mounted.current) {
+      const next = queuedAppearance.current;
+      try {
+        // Another tab can resume this seat with the visitor cookie. Only send the latest saved choice.
+        const publish = async () => {
+          if (!mounted.current || !isCurrentEdit(editKey, next)) return null;
+          await onChangeAppearance(next.look);
+          return next;
+        };
+        confirmed = navigator.locks ? await navigator.locks.request(editKey, publish) : await publish();
+      } catch {
+        if (mounted.current && queuedAppearance.current === next) {
+          setAppearanceError('Could not share your character change. Select it again to retry.');
+        }
+      }
+      if (mounted.current && queuedAppearance.current === next) {
+        queuedAppearance.current = null;
+        setDraft(null);
+        if (isCurrentEdit(editKey, next)) {
+          if (confirmed && samePokerAppearance(next.previousPreference, loadPokerAppearance())) {
+            savePokerAppearance(confirmed.look, confirmed.otherModel);
+          }
+          try { localStorage.removeItem(editKey); } catch { /* Storage is optional. */ }
+        }
+      }
+    }
+    savingAppearance.current = false;
+  }
+
+  function closeCharacter() {
+    setEditingCharacter(false);
+    (characterButton.current ?? document.getElementById('poker-hud-controls'))?.focus();
+  }
+
   const isHost = room.playerId === room.hostId;
   const votes = room.players.filter(player => player.hasVoted).length;
-  const estimates = room.players
-    .map(({ vote }) => vote === null ? null : numericEstimate(vote))
-    .filter(estimate => estimate !== null);
-  const average = estimates.length ? estimates.reduce((sum, estimate) => sum + estimate, 0) / estimates.length : null;
-  const unanimous = room.revealed && room.players.length > 1 && estimates.length === room.players.length
-    && estimates.every(estimate => estimate === estimates[0]);
+  const results = getDealerResults(room);
 
   function worldCommand(action: WorldCommand, vote?: string) {
     if (action === 'room' || action === 'story' || action === 'players') setPanel(current => current === action ? null : action);
     else if (action === 'vote') onAction('vote', { vote: room.yourVote === vote ? null : vote });
+    else if (action === 'backstage') {
+      if (pending || reconnecting) return;
+      if (panel) closePanel();
+      onAction('backstage', { open: !room.backstageOpen });
+    }
     else onAction(action);
   }
 
@@ -80,7 +191,7 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
   }
 
   function closePanel() {
-    document.getElementById('poker-control-' + panel)?.focus();
+    (document.getElementById('poker-control-' + panel) ?? document.getElementById('poker-hud-controls'))?.focus();
     setPanel(null);
   }
 
@@ -145,11 +256,10 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
             <p aria-live="polite">{votes} of {room.players.length} voted</p>
             {!room.revealed && <progress className="vote-progress" aria-label="Votes cast"
               value={votes} max={Math.max(1, room.players.length)} />}
-            {room.revealed && (
-              <div className="table-average" aria-live="polite">
-                <span>Average estimate</span>
-                <strong>{average === null ? 'No numeric votes' : formatEstimate.format(average)}</strong>
-                {unanimous && <span className="poker-match">✦ Unanimous estimate</span>}
+            {results && (
+              <div className="table-estimate" aria-live="polite">
+                <span>Deck estimate</span>
+                <strong>{results.estimateCard ?? results.statusLabel}</strong>
               </div>
             )}
             {isHost ? (
@@ -188,36 +298,68 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
       onKeyDown={event => { if (event.key === 'Escape') closePanel(); }}>
       <div className="poker-inline-panel-heading">
         <h3 id="poker-panel-title">{panel === 'players' ? 'Players' : panel === 'story' ? 'Current story' : 'Room settings'}</h3>
-        <button className="secondary" type="button" onClick={closePanel} aria-label="Close table panel">✕</button>
+        <button className="secondary" type="button" autoFocus onClick={closePanel} aria-label="Close table panel">✕</button>
       </div>
       {panel === 'story' && storyPanel}
       {panel === 'players' && playerList}
       {panel === 'room' && <>
+        <p>{room.gameName} · Round {room.round}</p>
         <p className="room-code">Room code <strong>{room.code}</strong></p>
         <div className="room-actions">{roomActions}</div>
+        <details className="poker-bookshelf">
+          <summary>Bookshelf</summary>
+          <span>Claude for dummies</span>
+          <button type="button" className="secondary" disabled={pending || reconnecting}
+            aria-pressed={!!room.backstageOpen} onClick={() => worldCommand('backstage')}>secret lever</button>
+        </details>
       </>}
     </section>
   );
 
-  return (
-    <main className={show3D ? 'workspace immersive-workspace' : 'workspace'}>
-      <div className="workspace-heading">
-        <div>
-          <h1 className="game-title">{room.gameName}</h1>
-          <p className="room-code">Room code <strong>{room.code}</strong></p>
-        </div>
-        <div className="room-actions">
-          <button className="secondary view-toggle" type="button" aria-pressed={show3D} aria-label="3D table"
-            onClick={switchTableView}>{show3D ? 'Exit 3D' : 'Enter 3D'}</button>
-          {!show3D && roomActions}
-        </div>
+  const viewActions = <>
+    <button className="secondary" type="button" ref={characterButton} aria-expanded={editingCharacter}
+      aria-label="Your character" title="Your character"
+      aria-controls={editingCharacter ? 'poker-character-editor' : undefined}
+      onClick={() => setEditingCharacter(open => !open)}>
+      <svg className="poker-character-icon" viewBox="0 0 24 24" width="18" height="18" fill="none"
+        stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+        <circle cx="12" cy="8" r="3.6"/><path d="M4 21v-1a8 7 0 0 1 16 0v1"/>
+      </svg><span>Your character</span>
+    </button>
+    <button className="secondary view-toggle" type="button"
+      onClick={switchTableView}>{show3D ? 'Exit 3D' : 'Enter 3D'}</button>
+  </>;
+  const heading = (
+    <div className="workspace-heading">
+      <div>
+        <h1 className="game-title">{room.gameName}</h1>
+        <p className="room-code">Room code <strong>{room.code}</strong></p>
       </div>
+      <div className="room-actions">{viewActions}{!show3D && roomActions}</div>
+    </div>
+  );
+  return (
+    <main ref={workspace} className={show3D ? 'workspace immersive-workspace' : 'workspace'}>
+      {!show3D && heading}
       <div className="room-feedback">
         <span role="status">{reconnecting ? 'Reconnecting to the poker server…' : copyStatus}</span>
         {error && <p className="error" role="alert">{error}</p>}
+        {appearanceError && <p className="error" role="alert">{appearanceError}</p>}
       </div>
-      {show3D ? <PokerScene room={room} pending={pending || reconnecting} onCommand={worldCommand}
-        activePanel={panel} controlsPanel={controlsPanel} fallback={standardTable} /> : standardTable}
+      {editingCharacter && (
+        <section className="poker-character-editor" id="poker-character-editor" aria-labelledby="poker-character-title"
+          onKeyDown={event => { if (event.key === 'Escape') closeCharacter(); }}>
+          <header>
+            <h2 id="poker-character-title">Your character</h2>
+            <span role="status">{draftAppearance ? 'Sharing changes…' : 'Visible to the room'}</span>
+            <button className="secondary" type="button" autoFocus aria-label="Close character editor" onClick={closeCharacter}>Done</button>
+          </header>
+          <PokerAppearanceFields appearance={draftAppearance ?? myAppearance} onChange={changeLook} />
+        </section>
+      )}
+      {show3D ? <PokerScene workspace={workspace} room={displayedRoom} pending={pending || reconnecting} onCommand={worldCommand}
+        activePanel={panel} controlsPanel={controlsPanel} viewActions={viewActions}
+        fallback={<>{heading}{standardTable}</>} /> : standardTable}
     </main>
   );
 }

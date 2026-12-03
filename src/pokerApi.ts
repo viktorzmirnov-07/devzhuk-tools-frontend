@@ -1,4 +1,5 @@
 import { apiOrigin, apiRequest } from './siteApi';
+import { loadPokerAppearance, normalizePokerAppearance, type PreviewAppearance } from './pokerPreviewAppearance';
 
 export interface RoomSession {
   code: string;
@@ -16,8 +17,9 @@ export interface RoomState {
   hostId: number;
   playerId: number;
   yourVote: string | null;
-  players: { id: number; name: string; hasVoted: boolean; vote: string | null }[];
+  players: { id: number; name: string; hasVoted: boolean; vote: string | null; appearance?: PreviewAppearance; lastSipRound?: number; seatIndex?: number }[];
   chipTossCount?: number;
+  backstageOpen?: boolean;
   chipTosses?: { id: number; playerId: number }[];
 }
 
@@ -32,7 +34,7 @@ export interface GameSettings {
   autoReveal: boolean;
 }
 
-export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss';
+export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss' | 'backstage';
 
 const base = '/api/poker/rooms';
 
@@ -69,29 +71,35 @@ async function request<T>(
 }
 
 export function createRoom(name: string, settings: GameSettings) {
-  return enterOnce(() => request<JoinedRoom>('', 'POST', { name, ...settings }));
+  return enterOnce(() => request<JoinedRoom>('', 'POST', { name, ...settings, appearance: loadPokerAppearance() }));
 }
 
 export function enterRoom(name: string, code: string) {
-  return enterOnce(() => request<JoinedRoom>('/' + encodeURIComponent(code) + '/join', 'POST', { name }));
+  return enterOnce(() => request<JoinedRoom>('/' + encodeURIComponent(code) + '/join', 'POST', { name, appearance: loadPokerAppearance() }));
 }
 
-function enterOnce(load: () => Promise<JoinedRoom>) {
+function readRoom(room: RoomState): RoomState {
+  return { ...room, players: room.players.map(player => player.appearance
+    ? { ...player, appearance: normalizePokerAppearance(player.appearance) } : player) };
+}
+
+async function enterOnce(load: () => Promise<JoinedRoom>) {
   // Serialize first-time entries across tabs so the first response establishes the browser cookie.
-  return navigator.locks ? navigator.locks.request('planning-poker-entry', load) : load();
+  const joined = await (navigator.locks ? navigator.locks.request('planning-poker-entry', load) : load());
+  return { ...joined, room: readRoom(joined.room) };
 }
 
 export function getRoom(session: RoomSession, signal: AbortSignal) {
-  return request<RoomState>('/' + session.code, 'GET', undefined, session.token, signal);
+  return request<RoomState>('/' + session.code, 'GET', undefined, session.token, signal).then(readRoom);
 }
 
 export function updateRoom(
   session: RoomSession,
-  action: 'name' | TableAction,
+  action: 'name' | 'appearance' | TableAction,
   body: object,
 ) {
   const method = action === 'reveal' || action === 'next' || action === 'toss' ? 'POST' : 'PUT';
-  return request<RoomState>('/' + session.code + '/' + action, method, body, session.token);
+  return request<RoomState>('/' + session.code + '/' + action, method, body, session.token).then(readRoom);
 }
 
 export function leaveRoom(session: RoomSession) {

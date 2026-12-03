@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoom, disconnectRoom, enterRoom, getRoom, leaveRoom, PokerError, updateRoom } from './pokerApi';
 import type { JoinedRoom, RoomSession, RoomState, TableAction } from './pokerApi';
+import type { PreviewAppearance } from './pokerPreviewAppearance';
 import CreateGame from './CreateGame';
 import PokerTable from './PokerTable';
 import './App.css';
@@ -194,6 +195,13 @@ export default function PlanningPoker({ renderToolbar }: { renderToolbar?: (prof
     });
   }
 
+  async function changeAppearance(appearance: PreviewAppearance) {
+    if (!session || !room) throw new Error('Your seat is unavailable.');
+    const updated = await updateRoom(session, 'appearance', { appearance });
+    setRoom(current => current?.code === updated.code && current.playerId === updated.playerId &&
+      current.version <= updated.version ? updated : current);
+  }
+
   function act(action: TableAction, details?: object) {
     if (!session || !room) return;
     if (action === 'toss') {
@@ -282,6 +290,7 @@ export default function PlanningPoker({ renderToolbar }: { renderToolbar?: (prof
           </form>
           <button className="secondary create-room" type="button" disabled={pending}
             onClick={() => { setError(''); setCreating(true); }}>Create room</button>
+          <p className="poker-preview-entry"><a href="#poker-preview">Try the two-seat 3D preview</a></p>
         </main>
       ) : !room ? (
         <main className="welcome">
@@ -292,11 +301,13 @@ export default function PlanningPoker({ renderToolbar }: { renderToolbar?: (prof
         </main>
       ) : (
         <PokerTable
+          key={room.code + '-' + room.playerId}
           room={room}
           pending={pending}
           reconnecting={reconnecting}
           error={error}
           onLeave={exitRoom}
+          onChangeAppearance={changeAppearance}
           onAction={act}
         />
       )}

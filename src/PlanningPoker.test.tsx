@@ -1,9 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import PlanningPoker from './PlanningPoker';
 import PokerTable from './PokerTable';
 import type { RoomState } from './pokerApi';
+import { defaultPreviewAppearance } from './pokerPreviewAppearance';
 import { apiOrigin } from './siteApi';
 
 const code = '012345ABCD';
@@ -61,9 +62,12 @@ function guestRoom(): RoomState {
 test('an invite prompts for a name, joins the room, and lets a guest vote', async () => {
   history.replaceState(null, '', '/?room=' + code + '#poker');
   const room = guestRoom();
+  localStorage.setItem('planning-poker.preview-appearance', JSON.stringify({ hat: 'cap', glasses: 'square' }));
   const fetchMock = vi.fn(async (url: string, request: RequestInit) => {
     if (url.endsWith('/join')) {
-      expect(JSON.parse(request.body as string)).toEqual({ name: 'Sam' });
+      expect(JSON.parse(request.body as string)).toEqual({
+        name: 'Sam', appearance: { ...defaultPreviewAppearance, hat: 'cap', glasses: 'square' },
+      });
       return Response.json({ code, token, room });
     }
     if (url.endsWith('/vote')) {
@@ -93,6 +97,97 @@ test('an invite prompts for a name, joins the room, and lets a guest vote', asyn
   expect(screen.getByRole('button', { name: '0 points' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('a returning player edits the server look and rapid changes share the latest complete look', async () => {
+  history.replaceState(null, '', '/?room=' + code + '#poker');
+  localStorage.setItem('planning-poker.name', 'Sam');
+  sessionStorage.setItem('planning-poker.session', JSON.stringify({ code, token }));
+  localStorage.setItem('planning-poker.preview-appearance', JSON.stringify({ hat: 'cap' }));
+  const original = { ...defaultPreviewAppearance, hat: 'bucket' as const };
+  const first = { ...original, glasses: 'square' as const };
+  const second = { ...first, glasses: 'aviator' as const };
+  const last = { ...second, beard: 'full' as const, model: 'guest' as const, garment: 'hoodie' as const, hair: 'crop' as const };
+  let room = guestRoom();
+  const withLook = (appearance: typeof defaultPreviewAppearance): RoomState => ({
+    ...room, version: room.version + 1,
+    players: room.players.map(player => player.id === room.playerId ? { ...player, appearance } : player),
+  });
+  room = withLook(original);
+  let finish!: () => void;
+  const bodies: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, req: RequestInit) => {
+    if (url.endsWith('/appearance')) {
+      expect(req.method).toBe('PUT');
+      expect((req.headers as Headers).get('Authorization')).toBe('Bearer ' + token);
+      const body = JSON.parse(req.body as string);
+      bodies.push(body);
+      if (bodies.length === 1) await new Promise<void>(resolve => { finish = resolve; });
+      room = withLook(body.appearance);
+    }
+    return Response.json(room);
+  }));
+  const user = userEvent.setup();
+  render(<PlanningPoker />);
+  await user.click(await screen.findByRole('button', { name: 'Your character' }));
+  await user.click(screen.getByRole('button', { name: 'Accessories' }));
+  expect(screen.getByRole('radio', { name: 'Bucket hat' })).toBeChecked();
+  await user.click(screen.getByRole('radio', { name: 'Square' }));
+  await user.click(screen.getByRole('radio', { name: 'Aviators' }));
+  await user.click(screen.getByRole('radio', { name: 'Man' }));
+  await user.click(screen.getByRole('button', { name: 'Hair & face' }));
+  await user.click(screen.getByRole('radio', { name: 'Full beard' }));
+  expect(bodies).toEqual([{ appearance: first }]);
+  expect(screen.getByRole('button', { name: '5 points' })).toBeEnabled();
+  await act(async () => finish());
+  await waitFor(() => expect(bodies).toEqual([{ appearance: first }, { appearance: last }]));
+  await waitFor(() => expect(JSON.parse(localStorage.getItem('planning-poker.preview-appearance')!)).toEqual(last));
+  expect(JSON.parse(localStorage.getItem('planning-poker.preview-appearance.regular')!)).toEqual(second);
+  expect(screen.getByRole('radio', { name: 'Man' })).toBeChecked();
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('button', { name: 'Your character' })).toHaveFocus();
+});
+
+test('restores an interrupted wardrobe edit only for the seat that made it', async () => {
+  const user = userEvent.setup();
+  let finish!: () => void;
+  const interrupted = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  const resumed = vi.fn(async () => {});
+  const controls = { pending: false, reconnecting: false, error: '', onLeave: vi.fn(), onAction: vi.fn() };
+  const room = guestRoom();
+  const first = render(<PokerTable {...controls} room={room} onChangeAppearance={interrupted} />);
+  await user.click(screen.getByRole('button', { name: 'Your character' }));
+  await user.click(screen.getByRole('button', { name: 'Accessories' }));
+  await user.click(screen.getByRole('radio', { name: 'Cap' }));
+  await user.click(screen.getByRole('radio', { name: 'Fedora' }));
+  expect(interrupted).toHaveBeenCalledTimes(1);
+  first.unmount();
+  const other = render(<PokerTable {...controls} room={{ ...room, playerId: 1 }} onChangeAppearance={resumed} />);
+  expect(resumed).not.toHaveBeenCalled();
+  other.unmount();
+  await act(async () => finish());
+  const returned = render(<PokerTable {...controls} room={room} onChangeAppearance={resumed} />);
+  const expected = { ...defaultPreviewAppearance, hat: 'fedora' };
+  await waitFor(() => expect(resumed).toHaveBeenCalledWith(expected));
+  await waitFor(() => expect(JSON.parse(localStorage.getItem('planning-poker.preview-appearance')!)).toEqual(expected));
+  returned.unmount();
+  render(<PokerTable {...controls} room={room} onChangeAppearance={resumed} />);
+  expect(resumed).toHaveBeenCalledTimes(1);
+});
+
+test('returning to an interrupted seat keeps a newer wardrobe confirmed elsewhere', async () => {
+  const room = guestRoom();
+  const key = 'planning-poker.wardrobe-edit.' + room.code + '.' + room.playerId;
+  localStorage.setItem(key, JSON.stringify({ look: { ...defaultPreviewAppearance, hat: 'cap' },
+    previousPreference: defaultPreviewAppearance }));
+  const newer = { ...defaultPreviewAppearance, hat: 'bucket' };
+  localStorage.setItem('planning-poker.preview-appearance', JSON.stringify(newer));
+  const share = vi.fn(async () => {});
+  render(<PokerTable room={room} pending={false} reconnecting={false} error=""
+    onLeave={vi.fn()} onAction={vi.fn()} onChangeAppearance={share} />);
+  expect(share).not.toHaveBeenCalled();
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(JSON.parse(localStorage.getItem('planning-poker.preview-appearance')!)).toEqual(newer);
+});
+
 test('a stale room session returns the player to the room picker', async () => {
   history.replaceState(null, '', '/?room=' + code + '#poker');
   localStorage.setItem('planning-poker.name', 'Sam');
@@ -105,6 +200,35 @@ test('a stale room session returns the player to the room picker', async () => {
   expect(await screen.findByRole('heading', { name: 'Planning poker rooms' })).toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveTextContent('Room not found');
   expect(sessionStorage.getItem('planning-poker.session')).toBeNull();
+});
+
+test('a failed room appearance edit restores the confirmed look and can be retried', async () => {
+  history.replaceState(null, '', '/?room=' + code + '#poker');
+  localStorage.setItem('planning-poker.name', 'Sam');
+  sessionStorage.setItem('planning-poker.session', JSON.stringify({ code, token }));
+  const room = guestRoom();
+  let fail = true;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, req: RequestInit) => {
+    if (url.endsWith('/appearance')) {
+      if (fail) { fail = false; return Response.json({}, { status: 503 }); }
+      const { appearance } = JSON.parse(req.body as string);
+      return Response.json({ ...room, version: room.version + 1, players: room.players.map(
+        player => player.id === room.playerId ? { ...player, appearance } : player,
+      ) });
+    }
+    return Response.json(room);
+  }));
+  const user = userEvent.setup();
+  render(<PlanningPoker />);
+  await user.click(await screen.findByRole('button', { name: 'Your character' }));
+  await user.click(screen.getByRole('button', { name: 'Accessories' }));
+  await user.click(screen.getByRole('radio', { name: 'Cap' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not share');
+  expect(screen.getByRole('radio', { name: 'Beanie' })).toBeChecked();
+  expect(localStorage.getItem('planning-poker.preview-appearance')).toBeNull();
+  await user.click(screen.getByRole('radio', { name: 'Cap' }));
+  await waitFor(() => expect(JSON.parse(localStorage.getItem('planning-poker.preview-appearance')!)).toMatchObject({ hat: 'cap' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('pagehide sends the authenticated room token in a disconnect beacon', async () => {
@@ -127,24 +251,23 @@ test('pagehide sends the authenticated room token in a disconnect beacon', async
   }
 });
 
-test('the host can hand off control and the average uses only revealed numeric votes', async () => {
+test('the host can hand off control and the estimate uses the nearest card in the deck', async () => {
   const room = { ...guestRoom(), playerId: 1 };
   const onAction = vi.fn();
-  const controls = { pending: false, reconnecting: false, error: '', onAction, onLeave: vi.fn() };
+  const controls = { pending: false, reconnecting: false, error: '', onAction, onLeave: vi.fn(), onChangeAppearance: vi.fn() };
   const view = render(<PokerTable room={room} {...controls} />);
-  expect(screen.queryByText('Average estimate')).not.toBeInTheDocument();
+  expect(screen.queryByText('Deck estimate')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Make Sam host' }));
   expect(onAction).toHaveBeenCalledWith('host', { playerId: 2 });
 
   view.rerender(<PokerTable room={{
-    ...room, hostId: 2, revealed: true, players: [
+    ...room, deck: ['0', '½', '?'], hostId: 2, revealed: true, players: [
       { id: 1, name: 'Alex', hasVoted: true, vote: '0' },
       { id: 2, name: 'Sam', hasVoted: true, vote: '½' },
       { id: 3, name: 'Taylor', hasVoted: true, vote: '?' },
     ],
   }} {...controls} />);
-  expect(screen.getByText('Average estimate')).toBeInTheDocument();
-  expect(screen.getByText('0.25')).toBeInTheDocument();
+  expect(screen.getByText('Deck estimate').nextElementSibling).toHaveTextContent('½');
   expect(screen.queryByRole('button', { name: /Make .* host/ })).not.toBeInTheDocument();
 });
 
@@ -153,19 +276,19 @@ test('3D preference persists and table cards stay hidden until reveal', async ()
     ...guestRoom(), playerId: 1,
     players: guestRoom().players.map(player => ({ ...player, hasVoted: true, vote: '5' })),
   };
-  const controls = { pending: false, reconnecting: false, error: '', onAction: vi.fn(), onLeave: vi.fn() };
+  const controls = { pending: false, reconnecting: false, error: '', onAction: vi.fn(), onLeave: vi.fn(), onChangeAppearance: vi.fn() };
   const view = render(<PokerTable room={room} {...controls} />);
-  await userEvent.click(screen.getByRole('button', { name: '3D table' }));
-  expect(screen.getByRole('button', { name: '3D table' })).toHaveAttribute('aria-pressed', 'true');
+  await userEvent.click(screen.getByRole('button', { name: 'Enter 3D' }));
+  expect(screen.getByRole('button', { name: 'Exit 3D' })).toBeVisible();
   expect(view.container.querySelectorAll('.poker-scene .face-down')).toHaveLength(2);
   expect(view.container.querySelector('.poker-scene .face-up')).toBeNull();
-  expect(screen.queryByText('Unanimous estimate', { exact: false })).not.toBeInTheDocument();
+  expect(screen.queryByText('Deck estimate')).not.toBeInTheDocument();
   view.unmount();
 
   const revealed = render(<PokerTable room={{ ...room, revealed: true }} {...controls} />);
-  expect(screen.getByRole('button', { name: '3D table' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Exit 3D' })).toBeVisible();
   expect(revealed.container.querySelectorAll('.poker-scene .face-up')).toHaveLength(2);
-  expect(screen.getByText('Unanimous estimate', { exact: false })).toBeInTheDocument();
+  expect(screen.getByText('Deck estimate').nextElementSibling).toHaveTextContent('5');
   await userEvent.click(screen.getByRole('button', { name: 'Start next round' }));
   expect(controls.onAction).toHaveBeenCalledWith('next');
 });
@@ -215,6 +338,7 @@ test('creating a game sends its name, custom deck and automatic reveal setting',
     if (request.method === 'POST') {
       expect(JSON.parse(request.body as string)).toEqual({
         name: 'Alex', gameName: 'Sizing tasks', deck: 'custom', customCards: ['1.5', 'Huge'], autoReveal: true,
+        appearance: defaultPreviewAppearance,
       });
       return Response.json({ code, token, room });
     }
