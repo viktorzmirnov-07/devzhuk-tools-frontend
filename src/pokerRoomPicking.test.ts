@@ -1,6 +1,6 @@
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
-import { bindLeverPointer, createLeverPicker } from './pokerLeverPicking';
+import { bindPropPointer, createPropPicker } from './pokerRoomPicking';
 
 it('picks the visible lever book and respects walls and objects in front of the shelf', () => {
   const scene = new Scene(), wall = new Group();
@@ -19,18 +19,19 @@ it('picks the visible lever book and respects walls and objects in front of the 
   blocker.position.z = 1;
   scene.add(blocker);
   scene.updateMatrixWorld();
-  const pick = createLeverPicker(scene, camera, book);
+  const lever = { mesh: book, title: 'secret lever', activate: vi.fn() };
+  const pick = createPropPicker(scene, camera, [lever]);
   const at = (x: number) => {
     const projected = new Vector3(x, 0, .06).project(camera);
     return pick(projected.x, projected.y);
   };
-  expect(at(0)).toBe(false);
-  expect(at(.36)).toBe(true);
-  expect(at(1.5)).toBe(false);
+  expect(at(0)).toBeNull();
+  expect(at(.36)).toBe(lever);
+  expect(at(1.5)).toBeNull();
   blocker.visible = false;
-  expect(at(0)).toBe(true);
+  expect(at(0)).toBe(lever);
   wall.visible = false;
-  expect(at(0)).toBe(false);
+  expect(at(0)).toBeNull();
   picture.geometry.dispose(); book.geometry.dispose(); material.dispose();
   blocker.children.forEach(child => (child as Mesh).geometry.dispose());
 });
@@ -38,7 +39,9 @@ it('picks the visible lever book and respects walls and objects in front of the 
 it('pulls the lever once per tap and rejects drags, pinches, cancellation and other targets', () => {
   const canvas = document.createElement('canvas');
   const open = vi.fn();
-  const dispose = bindLeverPointer(canvas, x => x < 30, open);
+  const lever = { title: 'secret lever', mesh: new Mesh(), activate: open };
+  const windowPane = { title: 'Window', mesh: lever.mesh, doubleTap: true, activate: vi.fn() };
+  const dispose = bindPropPointer(canvas, x => x < 30 ? lever : x < 42 ? windowPane : null);
   const pointer = (type: string, x: number, id = 1, button = 0) =>
     canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: 0, button }));
   pointer('pointerdown', 12); pointer('pointerup', 14);
@@ -53,6 +56,15 @@ it('pulls the lever once per tap and rejects drags, pinches, cancellation and ot
   expect(open).toHaveBeenCalledTimes(1);
   pointer('pointerdown', 20); pointer('pointerup', 20);
   expect(open).toHaveBeenCalledTimes(2);
+  pointer('pointerdown', 35); pointer('pointerup', 35);
+  expect(windowPane.activate).not.toHaveBeenCalled();
+  pointer('lostpointercapture', 35);
+  pointer('pointerdown', 36); pointer('pointerup', 36);
+  expect(windowPane.activate).toHaveBeenCalledTimes(1);
+  pointer('pointerdown', 35); pointer('pointerup', 35);
+  pointer('pointerdown', 35); pointer('pointermove', 48); pointer('pointerup', 35);
+  pointer('pointerdown', 35); pointer('pointerup', 35);
+  expect(windowPane.activate).toHaveBeenCalledTimes(1);
   dispose();
   pointer('pointerdown', 20); pointer('pointerup', 20);
   expect(open).toHaveBeenCalledTimes(2);

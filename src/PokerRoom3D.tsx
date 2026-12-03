@@ -145,6 +145,12 @@ export default function PokerRoom3D({ workspace, room, pending, onCommand, activ
       </header>
       <div className="poker-room-viewport" ref={viewport} role="group" aria-label="Interactive 3D poker table"
         aria-describedby="poker-world-help">
+        {ready && <div className="poker-object-keys" role="group" aria-label="Room objects">
+          <button type="button" disabled={pending} aria-pressed={!room.lightsOff}
+            onClick={() => onCommand('lights')}>Room lights</button>
+          <button type="button" disabled={pending} onClick={() => onCommand('window-cleaner')}>Knock twice on the window</button>
+          <button type="button" onClick={() => scene.current?.touchSpider()}>Touch the spider</button>
+        </div>}
         {(room.backstageOpen || camera.viewingSet) && <button type="button" className="poker-set-view"
           onClick={() => scene.current?.viewSet(!camera.viewingSet)}>
           {camera.viewingSet ? 'Back to table' : 'View film crew'}

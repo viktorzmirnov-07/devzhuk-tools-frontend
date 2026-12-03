@@ -178,6 +178,7 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
       if (panel) closePanel();
       onAction('backstage', { open: !room.backstageOpen });
     }
+    else if (action === 'lights') onAction('lights', { off: !room.lightsOff });
     else onAction(action);
   }
 

@@ -14,7 +14,9 @@ import { defaultPreviewAppearance } from './pokerPreviewAppearance';
 import { makePokerEnvironment, pendantRailZ, roomCeilingY } from './pokerEnvironment';
 import { createPokerCamera, type PokerCameraState } from './pokerCamera';
 import { createPokerRenderResolution } from './pokerRenderResolution';
-import { bindLeverPointer, createLeverPicker } from './pokerLeverPicking';
+import { bindPropPointer, createPropPicker } from './pokerRoomPicking';
+import { createCornerSpider } from './pokerCornerSpider';
+import { windowCleanerDuration } from './pokerWindowCleaner';
 import {
   archivedChipLimit, cardLength, cardThickness, chipThickness, createPotLayout, createTableChips,
   createVoteCard, personalPileTop, recentChipLimit, type PotChipPose,
@@ -66,7 +68,13 @@ function makePendantLights(scene: Scene, ceiling: Group) {
     }
   }
   fit(baseTableHalfWidth);
-  return fit;
+  return {
+    fit,
+    setOff(off: boolean) {
+      for (const { light } of lamps) light.intensity = off ? 0 : 4;
+      opalGlass.color.setHex(off ? 0x716e68 : 0xffe5bb);
+    },
+  };
 }
 
 function plaque(parent: Object3D, width: number, height: number) {
@@ -168,7 +176,8 @@ export function createPokerRoom3D(
   const camera = new PerspectiveCamera(36, 1, .1, 100);
   camera.position.set(1.6, 8.05, 10.6);
   viewport.append(canvas);
-  scene.add(new HemisphereLight(0xe2e9f5, 0x9a8166, .9));
+  const skyLight = new HemisphereLight(0xe2e9f5, 0x9a8166, .9);
+  scene.add(skyLight);
   const key = new DirectionalLight(0xffe2bf, 2.05);
   key.position.set(2.8, 6.7, -6.1);
   key.castShadow = true;
@@ -185,7 +194,7 @@ export function createPokerRoom3D(
   scene.add(fill);
 
   const environment = makePokerEnvironment(scene, invalidate);
-  const fitPendants = makePendantLights(scene, environment.ceiling);
+  const pendants = makePendantLights(scene, environment.ceiling);
   const furniture = makePokerFurniture(scene, invalidate);
   const seatFurniture = createSeatFurnitureBatches(scene);
   let seatingChanged = true;
@@ -254,6 +263,9 @@ export function createPokerRoom3D(
   let width = 800, height = 650, trayHeight = 66;
   let localPlayerId = 0;
   let backstageOpen = false;
+  let lightsOff = false;
+  let cleanerVisitId: number | undefined;
+  let cleanerEndsAt = 0;
   let commandsPending = false;
   let lastRoom: RoomState | undefined;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -263,13 +275,24 @@ export function createPokerRoom3D(
     cameraMoved = true;
     invalidate();
   }, onCameraState);
-  const pickLever = createLeverPicker(scene, camera, environment.secretLever);
-  const releaseLeverPointer = bindLeverPointer(canvas, (x, y) => {
-    if (commandsPending || console.coversPoint(x, y)) return false;
+  const spider = createCornerSpider(scene, environment.coffeeWall, () =>
+    seats.find(seat => seat.id === localPlayerId)?.actor.getEye() ?? null);
+  function touchSpider() {
+    spider.jump(performance.now());
+    invalidate();
+  }
+  const pick = createPropPicker(scene, camera, [
+    { mesh: environment.secretLever, title: 'secret lever', activate: () => onCommand('backstage') },
+    { mesh: environment.lightSwitch, title: 'Light switch', activate: () => onCommand('lights') },
+    { mesh: environment.windowPane, title: 'Knock twice on the window', doubleTap: true, activate: () => onCommand('window-cleaner') },
+    { mesh: spider.target, title: 'Touch the spider', activate: touchSpider },
+  ]);
+  const releasePropPointer = bindPropPointer(canvas, (x, y) => {
+    if (commandsPending || console.coversPoint(x, y)) return null;
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
-    return pickLever((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
-  }, () => onCommand('backstage'));
+    if (!rect.width || !rect.height || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+    return pick((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
+  });
 
   function syncPlayerView() {
     for (const seat of seats) {
@@ -355,11 +378,13 @@ export function createPokerRoom3D(
 
     const turning = cameraInput.advanceCamera(now, motion.matches);
     const doorMoving = environment.update(camera, now);
+    const spiderMoving = spider.update(now, camera, cameraInput.firstPerson, motion.matches);
+    const cleanerVisiting = environment.updateWindowCleaner(now, motion.matches);
     if (seatingChanged) seatFurniture.place(seats.filter(seat => seat.id).map(seat => seat.actor));
     if (seatingChanged || turning || cameraMoved) seatFurniture.updateView(camera, cameraInput.firstPerson);
     seatingChanged = false;
     const scoreboardPageIn = dealer.faceCamera(camera, now, environment.ceiling.visible);
-    moving ||= turning || doorMoving;
+    moving ||= turning || doorMoving || spiderMoving || (cleanerVisiting && !motion.matches);
     resolution.frame(now, moving || cameraMoved);
     cameraMoved = false;
     renderer.setViewport(0, 0, width, height);
@@ -374,8 +399,10 @@ export function createPokerRoom3D(
       idleTimer = window.setTimeout(invalidate, 1000 / 16);
     else if (resolution.needsRestFrame)
       idleTimer = window.setTimeout(invalidate, 360);
-    else if (Number.isFinite(scoreboardPageIn))
-      idleTimer = window.setTimeout(invalidate, Math.ceil(scoreboardPageIn));
+    else {
+      const nextWake = Math.min(scoreboardPageIn, cleanerVisiting ? Math.max(1, cleanerEndsAt - now) : Infinity);
+      if (Number.isFinite(nextWake)) idleTimer = window.setTimeout(invalidate, Math.ceil(nextWake));
+    }
   }
 
   function invalidate() {
@@ -431,7 +458,7 @@ export function createPokerRoom3D(
         halfWidth = nextWidth;
         furniture.setHalfWidth(halfWidth);
         environment.setHalfWidth(halfWidth);
-        fitPendants(halfWidth);
+        pendants.fit(halfWidth);
         const shadowWidth = Math.max(6, halfWidth + 1.1);
         key.shadow.camera.left = -shadowWidth;
         key.shadow.camera.right = shadowWidth;
@@ -517,6 +544,24 @@ export function createPokerRoom3D(
         focus.z *= .55;
       }
       cameraInput.setSeat(ownEye, focus);
+      const off = room.lightsOff === true;
+      if (initialSnapshot || off !== lightsOff) {
+        lightsOff = off;
+        pendants.setOff(off);
+        environment.setSwitchOff(off);
+        // The window still admits daylight when the practical lamps are off.
+        skyLight.intensity = off ? .25 : .9;
+        key.intensity = off ? .25 : 2.05;
+        fill.intensity = off ? .14 : 1.15;
+        scene.environmentIntensity = off ? .14 : .35;
+      }
+      const visit = room.windowCleaner;
+      if (visit && visit.id !== cleanerVisitId) {
+        cleanerVisitId = visit.id;
+        const started = (visit.receivedAt ?? now) - visit.elapsedMs;
+        cleanerEndsAt = started + windowCleanerDuration;
+        if (now < cleanerEndsAt) environment.playWindowCleaner(started);
+      }
       const open = room.backstageOpen === true;
       if (initialSnapshot || open !== backstageOpen) {
         backstageOpen = open;
@@ -576,6 +621,7 @@ export function createPokerRoom3D(
       syncPlayerView();
       invalidate();
     },
+    touchSpider,
     zoomBy(factor: number) { cameraInput.zoomBy(factor); },
     viewSet(value: boolean) { cameraInput.viewSet(value && backstageOpen, performance.now(), motion.matches); },
     resetView() { cameraInput.resetView(); },
@@ -589,7 +635,8 @@ export function createPokerRoom3D(
       document.removeEventListener('visibilitychange', invalidate);
       motion.removeEventListener('change', onMotionPreference);
       canvas.removeEventListener('webglcontextlost', onUnavailable);
-      releaseLeverPointer();
+      releasePropPointer();
+      spider.dispose();
       cameraInput.dispose();
       seatFurniture.dispose();
       console.dispose();

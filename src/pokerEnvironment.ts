@@ -206,7 +206,7 @@ export function makePokerEnvironment(scene: Scene, invalidate: () => void) {
   const walls = [north, south, east, west];
   north.group.position.z = -roomHalfDepth;
   south.group.position.z = roomHalfDepth;
-  const kitchen = addPokerKitchen(west.group, joineryMaterial.map!);
+  const { kitchen, lightSwitch, setSwitchOff: setRockerOff } = addPokerKitchen(west.group, joineryMaterial.map!);
   const gallery = new Group();
   gallery.name = 'Gallery console and prints';
   south.group.add(gallery);
@@ -364,6 +364,15 @@ export function makePokerEnvironment(scene: Scene, invalidate: () => void) {
 
   return {
     secretLever: lounge.secretLever,
+    windowPane: lounge.windowPane,
+    playWindowCleaner: lounge.windowCleaner.play,
+    updateWindowCleaner: lounge.windowCleaner.update,
+    coffeeWall: west.group,
+    lightSwitch,
+    setSwitchOff(off: boolean) {
+      setRockerOff(off);
+      lounge.setLampOff(off);
+    },
     ceiling, setHalfWidth, setBackstageOpen,
     update(camera: Camera, now: number) {
       const travel = progressAt(now);

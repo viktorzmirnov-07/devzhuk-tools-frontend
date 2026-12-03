@@ -3,7 +3,7 @@ import { numericEstimate } from './pokerDecks';
 import { getDealerResults } from './pokerRoundResults';
 import './pokerVoteStrip.css';
 
-export type WorldCommand = 'vote' | 'reveal' | 'next' | 'toss' | 'room' | 'story' | 'players' | 'backstage';
+export type WorldCommand = 'vote' | 'reveal' | 'next' | 'toss' | 'room' | 'story' | 'players' | 'backstage' | 'lights' | 'window-cleaner';
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 export function estimateLabel(card: string) {

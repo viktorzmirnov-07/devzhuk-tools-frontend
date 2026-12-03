@@ -20,6 +20,8 @@ export interface RoomState {
   players: { id: number; name: string; hasVoted: boolean; vote: string | null; appearance?: PreviewAppearance; lastSipRound?: number; seatIndex?: number }[];
   chipTossCount?: number;
   backstageOpen?: boolean;
+  lightsOff?: boolean;
+  windowCleaner?: { id: number; elapsedMs: number; receivedAt?: number } | null;
   chipTosses?: { id: number; playerId: number }[];
 }
 
@@ -34,7 +36,7 @@ export interface GameSettings {
   autoReveal: boolean;
 }
 
-export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss' | 'backstage';
+export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss' | 'backstage' | 'lights' | 'window-cleaner';
 
 const base = '/api/poker/rooms';
 
@@ -79,8 +81,13 @@ export function enterRoom(name: string, code: string) {
 }
 
 function readRoom(room: RoomState): RoomState {
-  return { ...room, players: room.players.map(player => player.appearance
-    ? { ...player, appearance: normalizePokerAppearance(player.appearance) } : player) };
+  const visit = room.windowCleaner;
+  return {
+    ...room,
+    windowCleaner: visit ? { ...visit, receivedAt: performance.now() } : null,
+    players: room.players.map(player => player.appearance
+      ? { ...player, appearance: normalizePokerAppearance(player.appearance) } : player),
+  };
 }
 
 async function enterOnce(load: () => Promise<JoinedRoom>) {
@@ -98,7 +105,7 @@ export function updateRoom(
   action: 'name' | 'appearance' | TableAction,
   body: object,
 ) {
-  const method = action === 'reveal' || action === 'next' || action === 'toss' ? 'POST' : 'PUT';
+  const method = action === 'reveal' || action === 'next' || action === 'toss' || action === 'window-cleaner' ? 'POST' : 'PUT';
   return request<RoomState>('/' + session.code + '/' + action, method, body, session.token).then(readRoom);
 }
 

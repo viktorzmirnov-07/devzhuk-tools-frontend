@@ -1,6 +1,6 @@
 import {
   BoxGeometry, BufferAttribute, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry, Group,
-  LatheGeometry, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, SRGBColorSpace,
+  LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, SRGBColorSpace,
   TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three';
 import type { BufferGeometry, Texture } from 'three';
@@ -227,11 +227,71 @@ export function addPokerKitchen(wall: Group, finishAtlas: Texture) {
   }
   for (let i = 0; i < 7; i++) block('#222e29', fx - .147 + i * .048, .086, .750, .025, .022, .012);
 
+  // A printed notice held flat at the top by magnets, curling away from the door at the foot.
+  const noticeWidth = .48, noticeHeight = .326, tilt = -.047;
+  const noticeMap = swatch(512, ctx => {
+    ctx.scale(1, noticeWidth / noticeHeight);
+    const h = 512 * noticeHeight / noticeWidth;
+    ctx.fillStyle = '#fff2cf'; ctx.fillRect(0, 0, 512, h);
+    ctx.strokeStyle = '#9b382c'; ctx.lineWidth = 6; ctx.strokeRect(14, 14, 484, h - 28);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#63241f'; ctx.font = '900 94px Arial, sans-serif'; ctx.fillText('OUT OF', 256, h * .35);
+    ctx.font = '900 117px Arial, sans-serif'; ctx.fillText('ORDER', 256, h * .68);
+  });
+  const paper = new PlaneGeometry(noticeWidth, noticeHeight, 4, 8);
+  const pos = paper.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const fromTop = .5 - pos.getY(i) / noticeHeight;
+    const across = pos.getX(i) / noticeWidth + .5;
+    pos.setZ(i, .015 * fromTop ** 3 * (1 - across * .83));
+  }
+  paper.computeVertexNormals();
+  const notice = new Mesh(paper, new MeshStandardMaterial({ map: noticeMap, roughness: .93 }));
+  notice.name = 'Out of order fridge sign';
+  notice.position.set(fx + .045, 1.56, .825);
+  notice.rotation.z = tilt;
+  notice.castShadow = notice.receiveShadow = true;
+  kitchen.add(notice);
+  for (const dx of [-.19, .19]) {
+    const dy = noticeHeight / 2 - .013;
+    const x = notice.position.x + dx * Math.cos(tilt) - dy * Math.sin(tilt);
+    const y = notice.position.y + dx * Math.sin(tilt) + dy * Math.cos(tilt);
+    cylinder('#373b35', x, y, .830, .017, .017, .009, matte, Math.PI / 2);
+    cylinder('#aa4937', x, y, .836, .015, .017, .006, enamel, Math.PI / 2);
+  }
+
+  const switchX = 1.44, switchY = 1.54;
+  block('#594c3d', switchX, switchY, .010, .147, .214, .017, metal, .007);
+  block('#c9b587', switchX, switchY, .018, .141, .207, .015, metal, .006);
+  block('#383a33', switchX, switchY, .025, .091, .121, .015, matte, .004);
+  for (const y of [switchY - .084, switchY + .084]) {
+    cylinder('#796849', switchX, y, .028, .006, .006, .005, metal, Math.PI / 2);
+    place(new BoxGeometry(.008, .0016, .001), '#4e4637', switchX, y, .031, metal, 0, 0, .4);
+  }
+  const rocker = new Mesh(new RoundedBoxGeometry(.077, .109, .024, 2, .005),
+    new MeshStandardMaterial({ color: '#f2e6c8', roughness: .47 }));
+  rocker.name = 'Light switch rocker';
+  rocker.position.set(switchX, switchY, .036);
+  const locator = new Mesh(new PlaneGeometry(.032, .0055), new MeshBasicMaterial({ color: '#705a39' }));
+  locator.position.set(0, .033, .0125);
+  rocker.add(locator);
+  kitchen.add(rocker);
+  function setSwitchOff(off: boolean) {
+    rocker.rotation.x = off ? .15 : -.15;
+    locator.material.color.set(off ? '#f3ad52' : '#705a39');
+  }
+  setSwitchOff(false);
+  // A little finger clearance around the plate lets touch players press it across the counter.
+  const lightSwitch = new Mesh(new PlaneGeometry(.23, .29), new MeshBasicMaterial({ visible: false }));
+  lightSwitch.name = 'Light switch';
+  lightSwitch.position.set(switchX, switchY, .064);
+  kitchen.add(lightSwitch);
+
   for (const [material, shapes] of batches) {
     const mesh = new Mesh(mergeGeometries(shapes)!, material);
     mesh.receiveShadow = mesh.castShadow = true;
     kitchen.add(mesh);
     for (const shape of shapes) shape.dispose();
   }
-  return kitchen;
+  return { kitchen, lightSwitch, setSwitchOff };
 }

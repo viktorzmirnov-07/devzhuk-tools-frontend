@@ -91,7 +91,7 @@ export function buildPokerLounge(parent: Object3D, onTextureReady: () => void, l
     for (let x = -5.8; x <= 6; x += .33) prop(box, oak, x, .58, -3.09, .052, 1.14, .04);
   }
   const { x: wx, y: wy, width: ww, height: wh } = loungeWindow;
-  const releaseExterior = buildWindowExterior(parent);
+  const exterior = buildWindowExterior(parent);
   for (const side of [-1, 1]) {
     prop(box, walnut, wx + side * ww / 2, wy, -3.19, .13, wh + .16, .48);
     prop(box, walnut, wx, wy + side * wh / 2, -3.19, ww, .12, .48);
@@ -144,7 +144,8 @@ export function buildPokerLounge(parent: Object3D, onTextureReady: () => void, l
   textures.add(shadeCloth);
   const lampShade = new MeshStandardMaterial({ map: shadeCloth, emissive: '#b87f40', emissiveIntensity: .33, roughness: .9, side: DoubleSide });
   prop(shade, lampShade, lampX, 1.92, -2.80, .25, .32, .25);
-  prop(cylinder, flat('#ffe2ad'), lampX, 1.762, -2.80, .237, .01, .237);
+  const lampDiffuser = flat('#ffe2ad');
+  prop(cylinder, lampDiffuser, lampX, 1.762, -2.80, .237, .01, .237);
 
   for (const [material, batch] of geometryBatches) {
     const geometry = mergeGeometries(batch);
@@ -158,11 +159,17 @@ export function buildPokerLounge(parent: Object3D, onTextureReady: () => void, l
   for (const shape of shapes) shape.dispose();
 
   return {
+    windowPane: exterior.pane,
+    windowCleaner: exterior.cleaner,
     secretLever: shelfBooks.lever,
+    setLampOff(off: boolean) {
+      lampShade.emissiveIntensity = off ? 0 : .33;
+      lampDiffuser.color.set(off ? '#746f65' : '#ffe2ad');
+    },
     setLever: shelfBooks.setLever,
     dispose() {
       shelfBooks.dispose();
-      releaseExterior();
+      exterior.dispose();
       for (const mesh of meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
       for (const material of geometryBatches.keys()) material.dispose();
       for (const texture of textures) texture.dispose();

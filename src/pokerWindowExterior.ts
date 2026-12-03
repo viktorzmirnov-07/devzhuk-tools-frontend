@@ -4,6 +4,7 @@ import {
   SRGBColorSpace, Vector2, Vector3,
 } from 'three';
 import type { BufferGeometry, Camera } from 'three';
+import { windowCleanerVisit } from './pokerWindowCleaner';
 
 export const loungeWindow = { x: 1.16, y: 2.34, z: -3.24, width: 3.92, height: 1.97 };
 
@@ -259,9 +260,14 @@ export function buildWindowExterior(parent: Object3D) {
   const skyline = batch('Lofts and skyline',new BoxGeometry(),blocks);
   const tanks = batch('Roof tank and steel hoops',new CylinderGeometry(1,1,1,16),round);
   const roofs = batch('Pitched roofs',new CylinderGeometry(.025,1,1,12),pitched);
-  return () => {
-    root.removeFromParent();
-    for (const city of [skyline,tanks,roofs]) { city.dispose(); city.geometry.dispose(); }
-    skyOpening.geometry.dispose(); sky.dispose(); finish.dispose(); masonry.dispose(); curtainWall.dispose();
+  const cleaner = windowCleanerVisit(root, halfSize);
+  return {
+    pane: skyOpening, cleaner,
+    dispose() {
+      cleaner.dispose();
+      root.removeFromParent();
+      for (const city of [skyline,tanks,roofs]) { city.dispose(); city.geometry.dispose(); }
+      skyOpening.geometry.dispose(); sky.dispose(); finish.dispose(); masonry.dispose(); curtainWall.dispose();
+    },
   };
 }

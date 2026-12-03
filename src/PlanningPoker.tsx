@@ -204,16 +204,18 @@ export default function PlanningPoker({ renderToolbar }: { renderToolbar?: (prof
 
   function act(action: TableAction, details?: object) {
     if (!session || !room) return;
-    if (action === 'toss') {
-      if (tossInFlight.current || performance.now() - lastToss.current < 750) return;
-      tossInFlight.current = true;
-      lastToss.current = performance.now();
+    if (action === 'toss' || action === 'lights' || action === 'window-cleaner') {
+      if (action === 'toss') {
+        if (tossInFlight.current || performance.now() - lastToss.current < 750) return;
+        tossInFlight.current = true;
+        lastToss.current = performance.now();
+      }
       setError('');
       // A playful reaction must not lock or flash the voting controls.
-      void updateRoom(session, 'toss', {}).then(next => {
-        setRoom(current => current?.code === next.code && current.version <= next.version ? next : current);
+      void updateRoom(session, action, details ?? {}).then(next => {
+        setRoom(current => current?.code === next.code && current.playerId === next.playerId && current.version <= next.version ? next : current);
       }).catch(failure => setError(errorMessage(failure)))
-        .finally(() => { tossInFlight.current = false; });
+        .finally(() => { if (action === 'toss') tossInFlight.current = false; });
       return;
     }
     void run(async () => {

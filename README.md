@@ -21,6 +21,8 @@ Open a room at `/#poker` and choose **Enter 3D**. The room toolbar gives you dir
 
 Use **Enter fullscreen** beside **Controls** to expand the room. In orbit view, drag down to lower the camera or up to raise it. Use **Exit fullscreen** or press **Escape** to return.
 
+Knock twice on the window to call the window cleaner. The switch by the coffee station controls the lights for everyone. Touch the spider in the upper corner of the coffee wall to make it jump toward your character. In FPV it jumps toward your screen. Keyboard users can reach these objects with Tab.
+
 After reveal, the scoreboard shows the numeric mean rounded to the nearest card in the room’s deck. An exact tie rounds to the higher card. Non-numeric cards do not contribute to the mean. A matching named estimate such as M can also be shown. Hover, focus or tap a vote count above the scene to see the players who chose it.
 
 For two seats on one computer, create the room in a regular window and open its invite link in a private window or a second browser profile. Tabs sharing a visitor cookie resume the same seat.
