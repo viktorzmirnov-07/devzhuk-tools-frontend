@@ -24,8 +24,9 @@ export function createPokerConsole(viewport: HTMLElement, onCommand: (action: Wo
   deck.setAttribute('aria-label', 'Choose your estimate');
   const ownVote = document.createElement('span');
   ownVote.className = 'poker-strip-vote';
+  const ownVoteLabel = document.createTextNode('Your vote ');
   const votedCard = document.createElement('strong');
-  ownVote.append('Your vote ', votedCard);
+  ownVote.append(ownVoteLabel, votedCard);
   const actions = document.createElement('div');
   actions.className = 'poker-strip-actions';
   const announcement = document.createElement('span');
@@ -95,7 +96,7 @@ export function createPokerConsole(viewport: HTMLElement, onCommand: (action: Wo
       return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
     },
     announceDeparture(names: string[]) { announcement.textContent = names.join(', ') + ' left the room.'; },
-    update(room: RoomState, isPending: boolean) {
+    update(room: RoomState, isPending: boolean, result = getDealerResults(room)) {
       deck.hidden = room.revealed;
       if (current?.round !== room.round) deck.scrollLeft = 0;
       current = room;
@@ -113,6 +114,9 @@ export function createPokerConsole(viewport: HTMLElement, onCommand: (action: Wo
         card.setAttribute('aria-disabled', String(pending || room.revealed));
       }
       ownVote.hidden = !room.revealed;
+      const ownOutlier = room.yourVote !== null && result?.outlierCards.has(room.yourVote) === true;
+      ownVote.classList.toggle('outlier', ownOutlier);
+      ownVoteLabel.data = ownOutlier ? 'Your outlier vote ' : 'Your vote ';
       votedCard.textContent = room.yourVote ?? '—';
       const votes = room.players.filter(player => player.hasVoted).length;
       round.hidden = room.playerId !== room.hostId;
@@ -123,7 +127,6 @@ export function createPokerConsole(viewport: HTMLElement, onCommand: (action: Wo
       toss.disabled = pending || performance.now() - lastToss < 750;
       const chipCount = room.chipTossCount ?? 0;
       viewport.dataset.chipCount = String(chipCount);
-      const result = getDealerResults(room);
       const message = `Round ${room.round}. ${room.story || 'No story added'}. ${votes} of ${room.players.length} voted. `
         + (result ? result.statusLabel + '. ' : '') + `${chipCount} ${chipCount === 1 ? 'chip' : 'chips'} on the table.`;
       if (announcement.textContent !== message) announcement.textContent = message;

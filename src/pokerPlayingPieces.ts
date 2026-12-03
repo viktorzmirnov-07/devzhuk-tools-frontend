@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, CanvasTexture, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh,
+  BoxGeometry, CanvasTexture, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, MathUtils,
   Mesh, MeshStandardMaterial, Object3D, SRGBColorSpace,
 } from 'three';
 import type { Scene, Texture } from 'three';
@@ -221,6 +221,9 @@ export function createVoteCard(backPrint: Texture) {
   const canvas = document.createElement('canvas');
   canvas.width = 192; canvas.height = 268;
   const ctx = canvas.getContext('2d')!;
+  ctx.font = 'bold 160px "Arial Narrow", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace; map.anisotropy = 8;
   const edge = new MeshStandardMaterial({ color: '#e1d6c3', roughness: .9 });
@@ -241,15 +244,30 @@ export function createVoteCard(backPrint: Texture) {
   card.add(paper);
   return {
     card,
-    drawVote(value: string) {
-      ctx.fillStyle = '#fbf4e4'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = '#b6a075'; ctx.lineWidth = 2;
-      ctx.strokeRect(9, 9, 174, 250);
-      ctx.fillStyle = '#254c46'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold 82px Georgia, serif'; ctx.fillText(value, 96, 135, 160);
-      ctx.font = 'bold 26px system-ui';
-      ctx.fillText(value, 35, 33, 42);
-      ctx.save(); ctx.translate(157, 235); ctx.rotate(Math.PI); ctx.fillText(value, 0, 0, 42); ctx.restore();
+    drawVote(value: string, outlier = false) {
+      ctx.fillStyle = outlier ? '#f4be68' : '#fbf4e4';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = outlier ? '#382615' : '#b6a075';
+      ctx.lineWidth = outlier ? 5 : 2;
+      ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+      if (outlier) {
+        ctx.lineWidth = 1;
+        ctx.strokeRect(8.5, 8.5, canvas.width - 17, canvas.height - 17);
+      }
+      const ink = ctx.measureText(value);
+      const width = Math.max(1, ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight);
+      const height = Math.max(1, ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent);
+      const fitWidth = (canvas.width - 20) / width;
+      // Keep multi-digit values tall and even the longest custom label at least a quarter-card high.
+      const inkHeight = MathUtils.clamp(height * fitWidth / .55, canvas.height / 4, canvas.height - 24);
+      const scaleY = inkHeight / height;
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.scale(Math.min(fitWidth, scaleY), scaleY);
+      ctx.fillStyle = outlier ? '#382615' : '#193e37';
+      ctx.fillText(value, (ink.actualBoundingBoxLeft - ink.actualBoundingBoxRight) / 2,
+        (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2);
+      ctx.restore();
       map.needsUpdate = true;
     },
   };

@@ -130,8 +130,7 @@ export function makePokerScoreboard(ceilingY: number) {
   }
   return {
     board,
-    update(room: RoomState) {
-      const next = getDealerResults(room);
+    update(room: RoomState, next = getDealerResults(room)) {
       const votes = room.players.filter(p => p.hasVoted).length;
       const key = JSON.stringify([room.round, votes, room.players.length, next?.estimateCard,
         next?.groups.map(g => [g.card, g.count])]);

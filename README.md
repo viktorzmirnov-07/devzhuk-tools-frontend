@@ -25,6 +25,8 @@ Knock twice on the window to call the window cleaner. The switch by the coffee s
 
 After reveal, the scoreboard shows the numeric mean rounded to the nearest card in the room’s deck. An exact tie rounds to the higher card. Non-numeric cards do not contribute to the mean. A matching named estimate such as M can also be shown. Hover, focus or tap a vote count above the scene to see the players who chose it.
 
+When more than half the submitted votes match, each player who chose a different card gets a gold, double-bordered card and a gold nameplate marked **Outlier**.
+
 For two seats on one computer, create the room in a regular window and open its invite link in a private window or a second browser profile. Tabs sharing a visitor cookie resume the same seat.
 
 ### Two-seat poker lounge preview

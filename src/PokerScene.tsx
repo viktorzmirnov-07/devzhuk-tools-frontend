@@ -9,11 +9,11 @@ function UnavailableScene({ onUnavailable }: { onUnavailable: () => void }) {
   return <button type="button" className="secondary" onClick={onUnavailable}>Use standard table</button>;
 }
 
-export default function PokerScene({ fallback: standardTable, ...props }: PokerWorldProps & { fallback: ReactNode }) {
+export default function PokerScene({ fallback: standardTable, outlierCards, ...props }: PokerWorldProps & { fallback: ReactNode; outlierCards?: ReadonlySet<string> }) {
   const [unavailable, setUnavailable] = useState(false);
   const showFallback = useCallback(() => setUnavailable(true), []);
   const fallback = <>
-    <IllustratedTable room={props.room} />
+    <IllustratedTable room={props.room} outlierCards={outlierCards} />
     <p className="scene-fallback-note">The standard table is ready while 3D is unavailable or loading.</p>
     {standardTable}
   </>;
@@ -23,7 +23,7 @@ export default function PokerScene({ fallback: standardTable, ...props }: PokerW
   return <Suspense fallback={fallback}><LiveScene {...props} onUnavailable={showFallback} /></Suspense>;
 }
 
-function IllustratedTable({ room }: { room: RoomState }) {
+function IllustratedTable({ room, outlierCards }: { room: RoomState; outlierCards?: ReadonlySet<string> }) {
   const seats = room.players.slice(0, 12);
 
   return (
@@ -42,10 +42,11 @@ function IllustratedTable({ room }: { room: RoomState }) {
             '--seat-x': (50 + Math.cos(angle) * 45) + '%',
             '--seat-y': (50 + Math.sin(angle) * 41) + '%',
           } as CSSProperties;
-          const value = room.revealed ? player.vote : null;
+          const value = room.revealed && player.hasVoted ? player.vote : null;
           return (
             <span key={player.id} style={style} className={
               'poker-scene-seat' + (value !== null ? ' face-up' : player.hasVoted ? ' face-down' : '')
+                + (value !== null && outlierCards?.has(value) ? ' outlier' : '')
             }>{value ?? (player.hasVoted ? '♠' : '')}</span>
           );
         })}

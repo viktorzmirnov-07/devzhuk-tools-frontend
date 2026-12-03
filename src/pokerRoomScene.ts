@@ -7,6 +7,7 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { BufferGeometry, Material, Object3D } from 'three';
 import type { RoomState } from './pokerApi';
+import { getDealerResults } from './pokerRoundResults';
 import { createPokerConsole, type WorldCommand } from './pokerSceneControls';
 import { createSeatFurnitureBatches, PokerAvatar } from './pokerAvatar';
 import { releaseMeshes } from './pokerMaterials';
@@ -88,8 +89,8 @@ function plaque(parent: Object3D, width: number, height: number) {
   let previous = '';
   return {
     object,
-    paint(title: string, subtitle: string, accent = false) {
-      const key = JSON.stringify([title, subtitle, accent]);
+    paint(title: string, subtitle: string, style: 'normal' | 'self' | 'outlier' = 'normal') {
+      const key = JSON.stringify([title, subtitle, style]);
       if (key === previous) return;
       previous = key;
       const w = canvas.width, h = canvas.height;
@@ -107,10 +108,14 @@ function plaque(parent: Object3D, width: number, height: number) {
       context.font = detailFont;
       const plateWidth = Math.min(w, Math.max(titleWidth, context.measureText(subtitle).width) + 2 * padding);
       context.beginPath(); context.roundRect((w - plateWidth) / 2, 1, plateWidth, h - 2, h * .18);
-      context.fillStyle = 'rgba(24,33,34,.86)'; context.fill();
-      context.fillStyle = accent ? '#ffe0a1' : '#f7f4ed';
+      const outlier = style === 'outlier';
+      context.fillStyle = outlier ? '#f4be68' : 'rgba(24,33,34,.86)'; context.fill();
+      if (outlier) {
+        context.strokeStyle = '#382615'; context.lineWidth = 2; context.stroke();
+      }
+      context.fillStyle = outlier ? '#382615' : style === 'self' ? '#ffe0a1' : '#f7f4ed';
       context.font = titleFont; context.fillText(visibleTitle, w / 2, h * .34);
-      context.fillStyle = '#e4e0d6'; context.font = detailFont;
+      context.fillStyle = outlier ? '#382615' : '#e4e0d6'; context.font = detailFont;
       context.fillText(subtitle, w / 2, h * .76, available);
       texture.needsUpdate = true;
     },
@@ -130,7 +135,7 @@ function makeSeat(scene: Scene, color: number, furniture: PokerFurniture, chips:
   return {
     actor, chip, stacks, card, name, id: 0, slot: -1, lastName: '', departedAt: null as number | null,
     voteLanding: new Vector3(), voteYaw: 0,
-    hasVoted: false, value: null as string | null, launch: 0, flip: 0,
+    hasVoted: false, value: null as string | null, outlier: false, launch: 0, flip: 0,
     lastSipRound: 0, sipStartedAt: null as number | null,
     setColor(color: number) { chip.color = color; stacks.setColor(color); },
     drawVote,
@@ -214,6 +219,7 @@ export function createPokerRoom3D(
     seat.departedAt = null;
     seat.hasVoted = false;
     seat.value = null;
+    seat.outlier = false;
     seat.lastSipRound = 0;
     seat.sipStartedAt = null;
   }
@@ -440,6 +446,7 @@ export function createPokerRoom3D(
       // Pending requests toggle the strip before the next immutable room snapshot arrives.
       if (room === lastRoom) { console.update(room, pending); return; }
       lastRoom = room;
+      const results = getDealerResults(room);
       const now = performance.now();
       const layout = pot ??= createPotLayout(room.code);
       localPlayerId = room.playerId;
@@ -514,20 +521,23 @@ export function createPokerRoom3D(
         if (!initialSnapshot && sipRound > seat.lastSipRound && !motion.matches) seat.sipStartedAt = now;
         seat.lastSipRound = sipRound;
         if (player.hasVoted && !seat.hasVoted) seat.launch = initialSnapshot ? now - 620 : now;
-        const value = room.revealed ? player.vote : null;
-        if (value !== null && (value !== seat.value || seat.id !== player.id)) {
-          seat.drawVote(value);
-          seat.flip = initialSnapshot ? now - 440 : now;
+        const value = room.revealed && player.hasVoted ? player.vote : null;
+        const outlier = value !== null && results?.outlierCards.has(value) === true;
+        if (value !== null && (value !== seat.value || outlier !== seat.outlier)) {
+          seat.drawVote(value, outlier);
+          if (value !== seat.value) seat.flip = initialSnapshot ? now - 440 : now;
         }
         seat.id = player.id;
         seat.lastName = player.name;
         seat.hasVoted = seat.card.visible = player.hasVoted;
         seat.stacks.object.visible = seat.chip.visible = true;
         seat.value = value;
+        seat.outlier = outlier;
+        const own = player.id === room.playerId;
         seat.name.paint(player.name,
-          [player.id === room.playerId && 'You', player.id === room.hostId && 'Host',
+          [outlier && 'Outlier', own && 'You', player.id === room.hostId && 'Host',
             value ?? (player.hasVoted ? 'Ready' : 'Thinking')].filter(Boolean).join(' · '),
-          player.id === room.playerId);
+          outlier ? 'outlier' : own ? 'self' : 'normal');
       });
       updateDepartureCount();
       const ownSeat = seats.find(seat => seat.id === localPlayerId && seat.departedAt === null);
@@ -610,8 +620,8 @@ export function createPokerRoom3D(
       initialSnapshot = false;
       chipsDirty = true;
       renderer.shadowMap.needsUpdate = true;
-      dealer.update(room);
-      console.update(room, pending);
+      dealer.update(room, results);
+      console.update(room, pending, results);
       if (departures.length) console.announceDeparture(departures);
       invalidate();
     },

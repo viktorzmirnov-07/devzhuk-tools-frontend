@@ -220,15 +220,17 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
   const playerList = (
     <ul className="players" aria-label="Players">
       {room.players.map(player => {
-        const shownVote = room.revealed ? player.vote : null;
+        const shownVote = room.revealed && player.hasVoted ? player.vote : null;
+        const outlier = shownVote !== null && results?.outlierCards.has(shownVote) === true;
         return (
-          <li className="player" key={player.id}>
+          <li className={outlier ? 'player outlier' : 'player'} key={player.id}>
             <div className={shownVote !== null ? 'player-card voted revealed' : player.hasVoted ? 'player-card voted' : 'player-card'}
               aria-hidden="true">{shownVote ?? (player.hasVoted ? '♠' : '· · ·')}</div>
             <strong>{player.name}{player.id === room.playerId && <span> (you)</span>}</strong>
             <span className="player-status">
               {player.id === room.hostId && 'Host · '}
               {shownVote !== null ? cardLabel(shownVote) : player.hasVoted ? 'Voted' : room.revealed ? 'No vote' : 'Thinking…'}
+              {outlier && ' · Outlier'}
             </span>
             {isHost && player.id !== room.playerId && (
               <button className="secondary host-button" type="button" disabled={pending}
@@ -358,7 +360,7 @@ export default function PokerTable({ room, pending, reconnecting, error, onLeave
           <PokerAppearanceFields appearance={draftAppearance ?? myAppearance} onChange={changeLook} />
         </section>
       )}
-      {show3D ? <PokerScene workspace={workspace} room={displayedRoom} pending={pending || reconnecting} onCommand={worldCommand}
+      {show3D ? <PokerScene workspace={workspace} room={displayedRoom} outlierCards={results?.outlierCards} pending={pending || reconnecting} onCommand={worldCommand}
         activePanel={panel} controlsPanel={controlsPanel} viewActions={viewActions}
         fallback={<>{heading}{standardTable}</>} /> : standardTable}
     </main>

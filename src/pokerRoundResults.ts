@@ -6,6 +6,7 @@ export interface DealerResults {
   statusLabel: string;
   totalVotes: number;
   groups: { card: string; label: string; count: number; voters: string[] }[];
+  outlierCards: ReadonlySet<string>;
 }
 
 function resultLabel(card: string) {
@@ -37,6 +38,8 @@ export function getDealerResults(room: Pick<RoomState, 'revealed' | 'players' | 
   const deckOrder = new Map(room.deck.map((card, index) => [card, index]));
   const groups = Array.from(voters, ([card, names]) =>
     ({ card, label: resultLabel(card), count: names.length, voters: names }));
+  const majority = groups.find(group => group.count > totalVotes / 2);
+  const outlierCards = new Set(majority ? groups.filter(group => group !== majority).map(group => group.card) : []);
   groups.sort((a, b) => {
     const left = numericEstimate(a.card) ?? Infinity;
     const right = numericEstimate(b.card) ?? Infinity;
@@ -64,5 +67,5 @@ export function getDealerResults(room: Pick<RoomState, 'revealed' | 'players' | 
   }
   const statusLabel = estimateCard !== null ? 'Estimate: ' + resultLabel(estimateCard)
     : totalVotes ? 'No numeric estimate' : 'No votes cast';
-  return { estimateCard, statusLabel, totalVotes, groups };
+  return { estimateCard, statusLabel, totalVotes, groups, outlierCards };
 }

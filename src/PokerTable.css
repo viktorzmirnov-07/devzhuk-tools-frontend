@@ -193,6 +193,11 @@
 }
 .poker-scene-seat.face-down { background: repeating-linear-gradient(45deg, #266c69, #266c69 3px, #32837a 3px, #32837a 4px); color: #e1ffdf; }
 .poker-scene-seat.face-up { border-color: #fff5dd; background: #fff5dd; color: #203a34; animation: scene-flip 360ms ease-out; }
+.poker-scene-seat.face-up.outlier, .player.outlier .player-card.revealed {
+  background: #f4be68; color: #382615; border: 3px double #382615;
+}
+.player.outlier > strong { padding: 0 4px; border-radius: 3px; background: #f4be68; color: #382615; }
+.player.outlier > strong span { color: inherit; }
 .player-card.revealed { animation: reveal-card 360ms ease-out; }
 @keyframes take-seats {
   from { transform: translateY(10px) rotateX(62deg) rotateZ(-15deg); opacity: .55; }

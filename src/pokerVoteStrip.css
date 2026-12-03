@@ -87,6 +87,7 @@
 }
 .poker-strip-vote { display: flex; align-items: center; gap: 8px; padding-left: 6px; white-space: nowrap; font-size: 12px; }
 .poker-strip-vote strong { font-size: 16px; color: #a2e4bf; }
+.poker-strip-vote.outlier strong { color: #f4be68; }
 .poker-strip-announcement {
   position: absolute;
   width: 1px;

@@ -80,6 +80,28 @@ it('rounds the numeric mean to the active deck, choosing the higher card at an e
   expect(getDealerResults(makeRoom(['M', 'S']))?.estimateCard).toBeNull();
 });
 
+it('distinguishes votes outside a strict majority only after reveal', () => {
+  const room = makeRoom(['5', '5', '5', '3', '8', null, null]);
+  expect(getDealerResults({ ...room, revealed: false })).toBeNull();
+  expect(getDealerResults(room)?.outlierCards).toEqual(new Set(['3', '8']));
+  const rounded = getDealerResults({ ...makeRoom(['5', '5', '13']), deck: ['3', '5', '8', '13'] });
+  expect(rounded?.estimateCard).toBe('8');
+  expect(rounded?.outlierCards).toEqual(new Set(['13']));
+});
+
+it.each([
+  { votes: ['5', '5', '8', '8'], outliers: [] },
+  { votes: ['5', '5', '3', '8'], outliers: [] },
+  { votes: ['5', '5', '3', '8', '13'], outliers: [] },
+  { votes: ['5', '5', '5', null], outliers: [] },
+  { votes: [null, null], outliers: [] },
+  { votes: ['M', 'M', '?', null], outliers: ['?'] },
+  { votes: ['?', '?', '☕'], outliers: ['☕'] },
+  { votes: ['½', '½', '0.5'], outliers: ['0.5'] },
+])('identifies outlier cards $outliers among $votes', ({ votes, outliers }) => {
+  expect(getDealerResults(makeRoom(votes))?.outlierCards).toEqual(new Set(outliers));
+});
+
 it('lets the other players look at an open set without sending a room command', async () => {
   const command = vi.fn();
   const room = makeRoom([null]);
