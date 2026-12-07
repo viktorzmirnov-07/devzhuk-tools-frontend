@@ -8,6 +8,7 @@ import {
 } from '../model/pokerPreviewAppearance';
 import PokerAppearanceFields from '../components/wardrobe/PokerAppearanceFields';
 import type { createPokerPreviewScene } from '../scene/pokerPreviewScene';
+import { useKonamiCode } from '../hooks/useKonamiCode';
 import './PokerPreview.css';
 
 const estimates = ['1', '2', '3', '5', '8', '13', '?'];
@@ -35,6 +36,7 @@ const PokerPreview = ({ onExit }: { onExit?: () => void }) => {
   const viewport = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
   const guestTimer = useRef<number | undefined>(undefined);
+  useKonamiCode(sceneStatus === 'ready' && Boolean(name), () => scene.current?.showAvatarFlames());
 
   useEffect(() => {
     const host = viewport.current;

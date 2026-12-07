@@ -7,6 +7,7 @@ import type { RoomState, TableAction } from '../api/pokerApi';
 import type { WorldCommand } from './PokerRoom3D';
 import { estimateLabel } from '../model/pokerDecks';
 import { getDealerResults } from '../model/pokerRoundResults';
+import { avatarFlamesAge, pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
 import PokerScene from './PokerScene';
 import PokerAppearanceFields from './wardrobe/PokerAppearanceFields';
 import { defaultPreviewAppearance, loadPokerAppearance, normalizePokerAppearance, samePokerAppearance,
@@ -82,6 +83,7 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
   const [draft, setDraft] = useState(() => restoreWardrobeEdit(editKey));
   const draftAppearance = draft?.look;
   const [appearanceError, setAppearanceError] = useState('');
+  const [expiredFlameEvent, setExpiredFlameEvent] = useState<number>();
   const queuedAppearance = useRef(draft);
   const savingAppearance = useRef(false);
   const mounted = useRef(false);
@@ -92,6 +94,16 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
     ...room,
     players: room.players.map(player => player.id === room.playerId ? { ...player, appearance: draftAppearance } : player),
   } : room;
+  const flames = room.avatarFlames;
+  const flamingPlayer = flames && expiredFlameEvent !== flames.id
+    && avatarFlamesAge(flames) < pokerAvatarFlameDurationMs ? flames.playerId : null;
+
+  useEffect(() => {
+    if (!flames) return;
+    const remaining = pokerAvatarFlameDurationMs - avatarFlamesAge(flames);
+    const timer = window.setTimeout(() => setExpiredFlameEvent(flames.id), Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [flames]);
 
   useEffect(() => {
     const resume = () => { mounted.current = true; void shareQueuedLook(); };
@@ -221,7 +233,9 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
           <li className={outlier ? 'player outlier' : 'player'} key={player.id}>
             <div className={shownVote !== null ? 'player-card voted revealed' : player.hasVoted ? 'player-card voted' : 'player-card'}
               aria-hidden="true">{shownVote ?? (player.hasVoted ? '♠' : '· · ·')}</div>
-            <strong>{player.name}{player.id === room.playerId && <span> (you)</span>}</strong>
+            <strong>{player.name}{player.id === room.playerId && <span> (you)</span>}
+              {player.id === flamingPlayer && <> <span role="img" title="Avatar flames" aria-label="Avatar flames">🔥</span></>}
+            </strong>
             <span className="player-status">
               {player.id === room.hostId && 'Host · '}
               {shownVote !== null ? estimateLabel(shownVote) : player.hasVoted ? 'Voted' : room.revealed ? 'No vote' : 'Thinking…'}

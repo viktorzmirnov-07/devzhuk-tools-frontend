@@ -12,6 +12,8 @@ import { PokerAvatar } from './avatars/pokerAvatar';
 import { deskHeight, floorHeight, makePokerFurniture, seatCard, tableHalfDepth } from './environment/pokerFurniture';
 import { cardLength, cardWidth } from './props/pokerPlayingPieces';
 import { releaseMeshes } from './materials/pokerMaterials';
+import { pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
+import { createPokerAvatarFlames } from './effects/pokerAvatarFlames';
 
 type Seat = 0 | 1;
 const sipDuration = 1800;
@@ -50,6 +52,7 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
   let idleTimer = 0;
   let drawable = true;
   let qualityLevel = 0, consecutiveSlowFrames = 0, lastMovingFrame: number | null = null;
+  let flameFrameAt = 0, flameEndsAt = 0;
   let pointer: { id: number; x: number; y: number } | null = null;
   const sips: [number | null, number | null] = [null, null];
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -119,6 +122,12 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
       cleanup.push(() => avatar.vacate());
       return avatar;
     });
+    const avatarFlames = createPokerAvatarFlames();
+    avatars[0].add(avatarFlames.group);
+    cleanup.push(() => {
+      avatarFlames.dispose();
+      delete viewport.dataset.flamingPlayer;
+    });
     viewport.append(canvas);
 
     const look = () => {
@@ -156,7 +165,12 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
     const draw = (time: number) => {
       frame = 0;
       if (disposed || !drawable || document.hidden) return;
-      if (sips.some(start => start !== null) && !reduceMotion.matches) {
+      const flamesVisible = avatarFlames.group.visible
+        && avatarFlames.update(Math.max(0, time - flameFrameAt) / 1000, !reduceMotion.matches);
+      flameFrameAt = time;
+      if (!flamesVisible) delete viewport.dataset.flamingPlayer;
+      const moving = sips.some(start => start !== null) || flamesVisible;
+      if (moving && !reduceMotion.matches) {
         // Only consecutive frames in continuous, visible movement are evidence
         // of GPU pressure. An idle room can go minutes between draws.
         if (lastMovingFrame !== null) {
@@ -181,11 +195,12 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
         if (progress === 1) sips[seat] = null;
       }
       renderer.render(scene, camera);
-      if (sips[0] !== null || sips[1] !== null) invalidate();
+      if (sips[0] !== null || sips[1] !== null || (flamesVisible && !reduceMotion.matches)) invalidate();
       else {
         resetTiming();
-        if (!reduceMotion.matches && !idleTimer) {
-          idleTimer = window.setTimeout(() => { idleTimer = 0; invalidate(); }, 64);
+        if (!idleTimer && (flamesVisible || !reduceMotion.matches)) {
+          const delay = reduceMotion.matches ? Math.max(1, flameEndsAt - time) : 64;
+          idleTimer = window.setTimeout(() => { idleTimer = 0; invalidate(); }, delay);
         }
       }
     };
@@ -267,6 +282,14 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
       sip(seat: Seat) {
         if (disposed || reduceMotion.matches) return;
         sips[seat] = performance.now();
+        invalidate();
+      },
+      showAvatarFlames() {
+        if (disposed || avatarFlames.group.visible) return;
+        flameFrameAt = performance.now();
+        flameEndsAt = flameFrameAt + pokerAvatarFlameDurationMs;
+        avatarFlames.start();
+        viewport.dataset.flamingPlayer = 'self';
         invalidate();
       },
       dispose,

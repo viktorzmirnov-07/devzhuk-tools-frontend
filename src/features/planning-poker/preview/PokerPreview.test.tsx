@@ -8,7 +8,7 @@ import { defaultPreviewAppearance, guestPreviewAppearance } from '../model/poker
 const loadScene = vi.hoisted(() => vi.fn());
 vi.mock('../scene/pokerPreviewScene', () => ({ createPokerPreviewScene: loadScene }));
 
-const scene = { setAppearance: vi.fn(), sip: vi.fn(), dispose: vi.fn() };
+const scene = { setAppearance: vi.fn(), sip: vi.fn(), showAvatarFlames: vi.fn(), dispose: vi.fn() };
 
 beforeEach(() => {
   localStorage.clear();
@@ -88,6 +88,26 @@ test('each player sips once per round and only revealed estimates appear at thei
   expect(seats.getAllByText('Thinking')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Vote 3' }));
   expect(scene.sip.mock.calls).toEqual([[0], [1], [0]]);
+});
+
+test('the Konami Code only triggers in gameplay and leaves the round intact', async () => {
+  localStorage.setItem('planning-poker.name', 'Sam');
+  const view = render(<><input aria-label="Unrelated text field" /><PokerPreview /></>);
+  await screen.findByText('Drag to look around');
+  const keys = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'ArrowLeft', 'ArrowRight', 'B', 'A'];
+  for (const key of keys) fireEvent.keyDown(screen.getByRole('textbox', { name: 'Unrelated text field' }), { key });
+  expect(scene.showAvatarFlames).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(document.body, { key: 'ArrowUp' });
+  for (const key of keys) fireEvent.keyDown(document.body, { key });
+  expect(scene.showAvatarFlames).toHaveBeenCalledOnce();
+  expect(scene.sip).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Reveal votes' })).toBeDisabled();
+
+  view.unmount();
+  for (const key of keys) fireEvent.keyDown(document.body, { key });
+  expect(scene.showAvatarFlames).toHaveBeenCalledOnce();
 });
 
 test('the editor recovers from invalid saved options and applies changes made while 3D is unavailable', async () => {
