@@ -12,20 +12,9 @@ stages:
     jobs:
       - job: BuildFrontend
         steps:
-          - task: NodeTool@0
-            displayName: Install Node.js from .nvmrc
-            inputs:
-              versionSource: fromFile
-              versionFilePath: .nvmrc
-
-          - bash: |
-              set -euo pipefail
-              npm ci
-              npm test
-              npm run build
-            displayName: Install, test, and build the frontend
-            env:
-              VITE_POKER_API_URL: https://api.devzhuk.com
+          - template: pipelines/build-frontend.yml
+            parameters:
+              apiUrl: https://api.devzhuk.com
 
           - publish: $(Build.SourcesDirectory)/build
             artifact: app

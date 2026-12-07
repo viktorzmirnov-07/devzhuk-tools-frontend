@@ -1,8 +1,10 @@
 # DevZhuk Tools
 
-This public React 19 frontend contains Planning Poker, a word and character counter, and a JSON converter. All three tools open from the home page. Planning Poker invites keep the room code in the query string and use `#poker` to open the tool.
+The React and TypeScript frontend includes Planning Poker, a word and character counter, and JSON, URL, and Base64 converters. Each tool opens from the home page. Planning Poker invites keep the room code in the query string and use `#poker` to open the tool.
 
 Planning Poker supports named games, four preset decks, custom decks, and optional automatic reveal. Only the host can transfer the role. Text counting and JSON conversions run in the browser. JSON-to-CSV expects an array of flat objects, and CSV-to-JSON uses the first row for column names and preserves cell values as strings.
+
+The navigation and Material UI theme live in `src/app`. Each tool lives in `src/features` with its tests. Planning Poker separates its API, game rules, React controls and Three.js scenes. The 3D modules load when a player opens the lounge or the interactive table.
 
 ## Local development
 

@@ -1,0 +1,42 @@
+.poker-appearance-fields { container-type: inline-size; }
+.wardrobe-layout, .wardrobe-character, .wardrobe-options { display: grid; align-content: start; gap: 14px; }
+.wardrobe-portrait {
+  position: relative; height: 152px; overflow: hidden; border-radius: 10px;
+  background: radial-gradient(ellipse at 46% 30%, #d7d5c4 0%, #b7bfaf 50%, #85958a 100%);
+}
+.wardrobe-portrait canvas { width: 100%; height: 100%; display: block; }
+.wardrobe-portrait > span { position: absolute; inset: 0; display: grid; place-items: center; color: #263b31; font-size: 12px; }
+.wardrobe-sections { display: flex; gap: 2px; border-bottom: 1px solid var(--appearance-border, var(--border)); }
+.wardrobe-sections button {
+  flex: 1; min-height: 44px; padding: 3px 4px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: transparent; color: var(--appearance-muted, var(--muted)); font: inherit; font-weight: 600; font-size: 13px;
+  cursor: pointer; white-space: nowrap;
+}
+.wardrobe-sections button[aria-pressed=true] { color: var(--appearance-accent, var(--accent)); border-bottom-color: currentColor; }
+.wardrobe-sections button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.wardrobe-remove-hat { background: none; border: none; padding: 5px 0; color: var(--appearance-accent, var(--accent)); text-decoration: underline; text-underline-offset: 3px; font: inherit; font-size: 12px; cursor: pointer; }
+@container (min-width: 570px) {
+  .wardrobe-layout { grid-template-columns: minmax(145px, 210px) minmax(0, 1fr); gap: 24px; }
+  .wardrobe-portrait { height: 175px; }
+  .wardrobe-sections button { flex: 0 1 auto; padding-inline: 12px; }
+}
+
+.poker-appearance-fields .MuiFormControl-root { min-width: 0; }
+.poker-appearance-fields legend { margin-bottom: 6px; font-size: 13px; font-weight: 700; }
+.poker-appearance-fields legend small { margin-left: 5px; font-weight: 400; }
+.appearance-choices, .appearance-swatches { gap: 5px; }
+.poker-appearance-fields .appearance-choices .MuiRadio-root {
+  padding: 5px 10px; min-height: 36px; border: 1px solid var(--appearance-border, var(--border-strong)); border-radius: 7px;
+  color: var(--appearance-muted, var(--muted)); font-size: 12px; font-weight: 600;
+}
+.poker-appearance-fields .appearance-choices .Mui-checked {
+  border-color: var(--appearance-accent, var(--accent)); color: var(--appearance-accent, var(--accent)); background: var(--appearance-selected, var(--raised));
+}
+.appearance-swatch { width: 25px; height: 25px; border-radius: 50%; border: 1px solid #0002; }
+.appearance-swatches .Mui-checked .appearance-swatch {
+  box-shadow: 0 0 0 3px var(--appearance-card, var(--card)), 0 0 0 5px var(--appearance-accent, var(--accent));
+}
+.poker-appearance-fields .Mui-focusVisible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (pointer: coarse) {
+  .poker-appearance-fields .MuiRadio-root { min-width: 44px; min-height: 44px; }
+}
