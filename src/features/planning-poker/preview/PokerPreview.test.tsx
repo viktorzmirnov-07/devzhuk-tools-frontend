@@ -121,7 +121,9 @@ test('the editor recovers from invalid saved options and applies changes made wh
   fireEvent.click(screen.getByRole('radio', { name: 'Cap' }));
   fireEvent.click(screen.getByRole('button', { name: 'Retry 3D' }));
   await screen.findByText('Drag to look around');
-  expect(scene.setAppearance).toHaveBeenLastCalledWith(0, { ...defaultPreviewAppearance, glasses: 'square', hat: 'cap' });
+  await waitFor(() => expect(scene.setAppearance).toHaveBeenLastCalledWith(
+    0, { ...defaultPreviewAppearance, glasses: 'square', hat: 'cap' },
+  ));
 });
 
 test('leaving during a model load disposes the scene when the load finishes', async () => {
