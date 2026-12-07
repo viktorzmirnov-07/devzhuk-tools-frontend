@@ -1,4 +1,6 @@
 import { Button, TextField, ThemeProvider } from '@mui/material';
+import { playerNamed } from '../../../app/preferencesSlice';
+import { useToolsDispatch, useToolsSelector } from '../../../app/store';
 import { createToolsTheme } from '../../../app/theme';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -8,27 +10,8 @@ import PokerAppearanceFields from '../components/wardrobe/PokerAppearanceFields'
 import type { createPokerPreviewScene } from '../scene/pokerPreviewScene';
 import './PokerPreview.css';
 
-const nameKey = 'planning-poker.name';
 const estimates = ['1', '2', '3', '5', '8', '13', '?'];
 const guestEstimates = ['5', '3', '8', '2', '5', '13'];
-
-const readPreference = (key: string) => {
-  try {
-    return localStorage.getItem(key) ?? '';
-  } catch {
-    return '';
-  }
-};
-
-const writePreference = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 
 type Scene = Awaited<ReturnType<typeof createPokerPreviewScene>>;
 type SceneStatus = 'loading' | 'ready' | 'unavailable';
@@ -38,7 +21,8 @@ const loungeTheme = createToolsTheme('light');
 const PokerPreview = ({ onExit }: { onExit?: () => void }) => {
   const [appearance, setAppearance] = useState(loadPokerAppearance);
   const [persisted, setPersisted] = useState(false);
-  const [name, setName] = useState(() => readPreference(nameKey).trim().slice(0, 40));
+  const dispatch = useToolsDispatch();
+  const name = useToolsSelector(state => state.preferences.playerName);
   const [draftName, setDraftName] = useState(name);
   const [nameError, setNameError] = useState(false);
   const [round, setRound] = useState(1);
@@ -89,8 +73,7 @@ const PokerPreview = ({ onExit }: { onExit?: () => void }) => {
     event.preventDefault();
     const next = draftName.trim();
     if (!next) { setNameError(true); return; }
-    writePreference(nameKey, next);
-    setName(next);
+    dispatch(playerNamed(next));
     setNameError(false);
   };
 

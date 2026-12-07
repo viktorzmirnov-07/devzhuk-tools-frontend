@@ -1,31 +1,28 @@
 import { Alert, Avatar, Button, Stack, TextField } from '@mui/material';
+import { nanoid } from '@reduxjs/toolkit';
+import { playerNamed } from '../../../app/preferencesSlice';
+import { useToolsDispatch, useToolsSelector } from '../../../app/store';
+import { roomOpened, roomClosed, snapshotReceived } from '../model/roomSlice';
 import ArrowForward from '@mui/icons-material/ArrowForward';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoom, disconnectRoom, enterRoom, getRoom, leaveRoom, PokerError, updateRoom } from '../api/pokerApi';
-import type { JoinedRoom, RoomSession, RoomState, TableAction } from '../api/pokerApi';
+import type { JoinedRoom, RoomSession, TableAction } from '../api/pokerApi';
 import type { PreviewAppearance } from '../model/pokerPreviewAppearance';
 import CreateGame from './CreateGame';
 import PokerTable from './PokerTable';
 import './PlanningPoker.css';
 
-const NAME_KEY = 'planning-poker.name';
 const SESSION_KEY = 'planning-poker.session';
 const roomCode = () => new URLSearchParams(location.search).get('room')?.trim().toUpperCase() || '';
 const validCode = (code: string) => /^[A-F0-9]{10}$/.test(code);
 
-const savedName = () => {
-  try {
-    return localStorage.getItem(NAME_KEY)?.trim().slice(0, 40) || '';
-  } catch {
-    return '';
-  }
-};
+type ActiveSession = RoomSession & { visitId: string };
 
-const savedSession = (): RoomSession | null => {
+const savedSession = (): ActiveSession | null => {
   try {
     const session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
     if (session?.code === roomCode() && validCode(session.code) && /^[A-F0-9]{64}$/.test(session.token)) {
-      return session;
+      return { code: session.code, token: session.token, visitId: nanoid() };
     }
   } catch {
     // Browser storage may be unavailable or contain an old session.
@@ -54,21 +51,27 @@ const errorMessage = (error: unknown) => {
 };
 
 const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode) => ReactNode }) => {
-  const [name, setName] = useState(savedName);
+  const dispatch = useToolsDispatch();
+  const name = useToolsSelector(state => state.preferences.playerName);
   const [draftName, setDraftName] = useState(name);
   const [editingName, setEditingName] = useState(false);
   const [code, setCode] = useState(roomCode);
   const [creating, setCreating] = useState(false);
   const [session, setSession] = useState(savedSession);
-  const [room, setRoom] = useState<RoomState | null>(null);
+  const room = useToolsSelector(({ pokerRoom }) =>
+    pokerRoom && pokerRoom.visitId === session?.visitId ? pokerRoom.snapshot : null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [reconnecting, setReconnecting] = useState(false);
+  const entryAttempt = useRef(0);
   const tossInFlight = useRef(false);
   const lastToss = useRef(-Infinity);
 
+  useEffect(() => () => { entryAttempt.current++; }, []);
+
   useEffect(() => {
     if (!session) return;
+    dispatch(roomOpened({ visitId: session.visitId, code: session.code, snapshot: null }));
 
     let controller = new AbortController();
     let timer: number;
@@ -77,15 +80,14 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
       try {
         const next = await getRoom(session, signal);
         if (signal.aborted) return;
-        // A poll started before a write can finish after the write.
-        setRoom(current => !current || current.version < next.version ? next : current);
+        dispatch(snapshotReceived({ visitId: session.visitId, room: next, source: 'poll' }));
         setReconnecting(false);
       } catch (failure) {
         if (signal.aborted) return;
         if (failure instanceof PokerError && [401, 404].includes(failure.status)) {
           saveSession(null);
           setSession(null);
-          setRoom(null);
+          dispatch(roomClosed(session.visitId));
           setReconnecting(false);
           setError(errorMessage(failure));
           return;
@@ -116,10 +118,11 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
     return () => {
       if (location.hash !== '#poker' && !controller.signal.aborted) disconnectRoom(session);
       stopPolling();
+      dispatch(roomClosed(session.visitId));
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
     };
-  }, [session]);
+  }, [session, dispatch]);
 
   const run = async (action: () => Promise<void>) => {
     if (pending) return;
@@ -145,27 +148,25 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
     await run(async () => {
       if (session) {
         const updated = await updateRoom(session, 'name', { name: next });
-        setRoom(current => !current || current.version <= updated.version ? updated : current);
+        dispatch(snapshotReceived({ visitId: session.visitId, room: updated, source: 'command' }));
       }
-      try {
-        localStorage.setItem(NAME_KEY, next);
-      } catch {
-        // Use the name for this visit.
-      }
-      setName(next);
+      dispatch(playerNamed(next));
       setEditingName(false);
     });
   };
 
   const openRoom = (load: () => Promise<JoinedRoom>) => {
     void run(async () => {
+      const attempt = ++entryAttempt.current;
       const joined = await load();
+      if (attempt !== entryAttempt.current) return;
       const next = { code: joined.code, token: joined.token };
       saveSession(next);
       showRoomInUrl(next.code);
       setCode(next.code);
-      setRoom(joined.room);
-      setSession(next);
+      const visitId = nanoid();
+      dispatch(roomOpened({ visitId, code: next.code, snapshot: joined.room }));
+      setSession({ ...next, visitId });
       setCreating(false);
     });
   };
@@ -191,7 +192,7 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
       saveSession(null);
       showRoomInUrl();
       setSession(null);
-      setRoom(null);
+      dispatch(roomClosed(session.visitId));
       setCode('');
       setReconnecting(false);
     });
@@ -200,8 +201,7 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
   const changeAppearance = async (appearance: PreviewAppearance) => {
     if (!session || !room) throw new Error('Your seat is unavailable.');
     const updated = await updateRoom(session, 'appearance', { appearance });
-    setRoom(current => current?.code === updated.code && current.playerId === updated.playerId &&
-      current.version <= updated.version ? updated : current);
+    dispatch(snapshotReceived({ visitId: session.visitId, room: updated, source: 'command' }));
   };
 
   const act = (action: TableAction, details?: object) => {
@@ -215,14 +215,14 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
       setError('');
       // A playful reaction must not lock or flash the voting controls.
       void updateRoom(session, action, details ?? {}).then(next => {
-        setRoom(current => current?.code === next.code && current.playerId === next.playerId && current.version <= next.version ? next : current);
+        dispatch(snapshotReceived({ visitId: session.visitId, room: next, source: 'command' }));
       }).catch(failure => setError(errorMessage(failure)))
         .finally(() => { if (action === 'toss') tossInFlight.current = false; });
       return;
     }
     void run(async () => {
       const next = await updateRoom(session, action, { round: room.round, ...details });
-      setRoom(current => current?.code === next.code && current.version <= next.version ? next : current);
+      dispatch(snapshotReceived({ visitId: session.visitId, room: next, source: 'command' }));
     });
   };
 

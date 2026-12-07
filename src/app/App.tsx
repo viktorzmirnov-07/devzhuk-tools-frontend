@@ -4,19 +4,15 @@ import ChevronRight from '@mui/icons-material/ChevronRight';
 import ToolsNavigation from './ToolsNavigation';
 import { tools } from './toolDirectory';
 import { createToolsTheme } from './theme';
+import { modeChanged, preferenceKeys, preferencesRestored, readPreferences } from './preferencesSlice';
+import { useToolsDispatch, useToolsSelector } from './store';
 
 const PlanningPoker = lazy(() => import('../features/planning-poker/components/PlanningPoker'));
 const PokerPreview = lazy(() => import('../features/planning-poker/preview/PokerPreview'));
-type Mode = 'dark' | 'light';
-
-const initialMode = (): Mode => {
-  try { return localStorage.getItem('devzhuk.theme') === 'light' ? 'light' : 'dark'; }
-  catch { return 'dark'; }
-};
-
 const App = () => {
   const [hash, setHash] = useState(location.hash);
-  const [mode, setMode] = useState(initialMode);
+  const dispatch = useToolsDispatch();
+  const mode = useToolsSelector(state => state.preferences.mode);
   const theme = useMemo(() => createToolsTheme(mode), [mode]);
   const preview = hash === '#poker-preview';
   const active = tools.find(tool => preview ? tool.id === 'poker' : '#' + tool.id === hash);
@@ -36,11 +32,16 @@ const App = () => {
     document.title = (preview ? 'Poker lounge preview · ' : active ? active.title + ' · ' : '') + 'DevZhuk Tools';
   }, [active, preview]);
 
-  const switchTheme = () => {
-    const next = mode === 'dark' ? 'light' : 'dark';
-    setMode(next);
-    try { localStorage.setItem('devzhuk.theme', next); } catch { /* This tab still uses the chosen theme. */ }
-  };
+  useEffect(() => {
+    const syncPreferences = (event: StorageEvent) => {
+      if (event.key === null || event.key === preferenceKeys.mode || event.key === preferenceKeys.playerName)
+        dispatch(preferencesRestored(readPreferences()));
+    };
+    window.addEventListener('storage', syncPreferences);
+    return () => window.removeEventListener('storage', syncPreferences);
+  }, [dispatch]);
+
+  const switchTheme = () => dispatch(modeChanged(mode === 'dark' ? 'light' : 'dark'));
 
   const toolbar = (profile?: ReactNode) =>
     <ToolsNavigation activeId={active?.id} dark={mode === 'dark'} onSwitchTheme={switchTheme} profile={profile} />;

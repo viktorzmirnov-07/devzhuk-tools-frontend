@@ -4,7 +4,7 @@ The React and TypeScript frontend includes Planning Poker, a word and character 
 
 Planning Poker supports named games, four preset decks, custom decks, and optional automatic reveal. Only the host can transfer the role. Text counting and JSON conversions run in the browser. JSON-to-CSV expects an array of flat objects, and CSV-to-JSON uses the first row for column names and preserves cell values as strings.
 
-The navigation and Material UI theme live in `src/app`. Each tool lives in `src/features` with its tests. Planning Poker separates its API, game rules, React controls and Three.js scenes. The 3D modules load when a player opens the lounge or the interactive table.
+The Redux Toolkit store keeps the theme, player identity and current room snapshot in sync across views. The navigation and Material UI theme live in `src/app`. Each tool lives in `src/features` with its tests. Planning Poker separates its API, game rules, React controls and Three.js scenes. The 3D modules load when a player opens the lounge or the interactive table.
 
 ## Local development
 
