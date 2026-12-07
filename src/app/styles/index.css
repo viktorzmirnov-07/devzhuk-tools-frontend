@@ -39,6 +39,17 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
 #root { min-height: 100dvh; display: flex; flex-direction: column; }
+.text-editor .MuiOutlinedInput-root { padding: 0; }
+.text-editor textarea.MuiInputBase-input {
+  box-sizing: border-box;
+  min-height: 5rem;
+  padding: 9px 14px;
+  resize: vertical;
+  overflow: auto;
+}
+@media (max-width: 600px) {
+  .text-editor textarea.MuiInputBase-input { height: 120px; }
+}
 button, input, select { font: inherit; }
 button { cursor: pointer; transition: background .15s, transform .15s; }
 button:disabled { cursor: default; }

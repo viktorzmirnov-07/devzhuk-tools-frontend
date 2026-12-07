@@ -17,7 +17,9 @@
 .story-panel { border: 1px solid var(--border); border-radius: 10px; background: var(--card); padding: 18px 23px; display: grid; grid-template-columns: 90px minmax(0, 1fr); column-gap: 20px; align-items: center; }
 .round { border-right: 1px solid var(--border); padding: 20px 0; color: var(--muted); font-size: 10px; letter-spacing: 1px; font-weight: 700; }
 .story-editor button { flex-shrink: 0; }
-.story-title strong { overflow-wrap: anywhere; }
+.story-title { display: grid; gap: 4px; }
+.story-title span { color: var(--muted); font-size: 12px; }
+.story-title strong { overflow-wrap: anywhere; white-space: pre-line; }
 .play-area { padding: 20px 0 16px; display: flex; flex-direction: column; align-items: center; }
 .table { width: min(100%, 670px); border: 1px solid var(--border-strong); border-radius: 100px; background: var(--raised); box-shadow: inset 0 0 0 6px var(--card), inset 0 0 0 7px var(--border); text-align: center; padding: 20px 22px; }
 .table h2 { font-size: 24px; margin: 12px 0 8px; }
@@ -48,10 +50,12 @@
   .round { padding: 0; border: 0; }
   .table { border-radius: 28px; padding: 12px 14px; }
   .table h2 { font-size: 19px; }
-  .play-area { padding: 12px 0; }
+  .play-area { padding: 8px 0; }
+  .players { margin-top: 8px; }
   .player { width: 72px; }
-  .deck { max-width: 360px; margin-left: auto; margin-right: auto; }
-  .estimate-card { width: 44px; height: 52px; font-size: 19px; }
+  .deck-panel { padding-top: 8px; }
+  .deck { max-width: 360px; margin: 8px auto 4px; row-gap: 6px; }
+  .deck .estimate-card { width: 44px; height: 52px; padding: 4px; font-size: 19px; }
   .welcome { padding: 22px 14px; }
 }
 .table-estimate { margin: 10px 0 16px; }

@@ -42,11 +42,17 @@ const ConversionTool = <Mode extends string>({ title, options, convert, hint }: 
         <Button type="submit" variant="contained" disabled={!source}>{mode === 'validate' ? 'Validate' : 'Convert'}</Button>
       </Stack>
       {error && <Alert severity="error">{error}</Alert>}
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: 'repeat(2,minmax(0,1fr))' }, '& textarea': { fontFamily: 'ui-monospace, Consolas, monospace' } }}>
-        <TextField label="Input" id="converter-input" multiline rows={10} value={source} slotProps={{ htmlInput: { spellCheck: false } }}
+      <Box sx={{
+        display: 'grid', alignItems: 'start', gap: 2, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        '@media (max-width: 600px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+        '& textarea': { fontFamily: 'ui-monospace, Consolas, monospace' },
+      }}>
+        <TextField className="text-editor" label="Input" id="converter-input" multiline rows={10} value={source}
+          slotProps={{ input: { inputComponent: 'textarea' }, htmlInput: { spellCheck: false } }}
           onChange={event => { setSource(event.target.value); clearResult(); }} />
         <Stack sx={{ alignItems: 'flex-start' }} spacing={1}>
-          <TextField label="Result" id="converter-result" multiline rows={10} value={output} slotProps={{ input: { readOnly: true } }} />
+          <TextField className="text-editor" label="Result" id="converter-result" multiline rows={10} value={output}
+            slotProps={{ input: { inputComponent: 'textarea', readOnly: true } }} />
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Button startIcon={<ContentCopyOutlined />} disabled={!output} onClick={copy}>Copy result</Button>
             <Typography role="status" variant="caption">{copyStatus}</Typography>

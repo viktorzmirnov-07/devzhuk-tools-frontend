@@ -24,7 +24,8 @@ const WordCount = () => {
 
   return <Container component="main" maxWidth="md" sx={{ py: 3 }}>
     <Typography component="h1" variant="h4" gutterBottom>Word &amp; Character Count</Typography>
-    <TextField id="word-count-input" label="Text" multiline rows={12} value={input}
+    <TextField className="text-editor" id="word-count-input" label="Text" multiline rows={12} value={input}
+      slotProps={{ input: { inputComponent: 'textarea' } }}
       onChange={event => setInput(event.target.value)} placeholder="Type or paste text" />
     <Box component="dl" aria-live="polite" sx={{ display: 'grid', gridTemplateColumns: { sm: 'repeat(3,1fr)' }, gap: 1 }}>
       {['Words', 'Characters', 'Characters without whitespace'].map((label, index) =>
