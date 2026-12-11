@@ -206,7 +206,7 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
 
   const act = (action: TableAction, details?: object) => {
     if (!session || !room) return;
-    if (action === 'toss' || action === 'lights' || action === 'window-cleaner') {
+    if (action === 'toss' || action === 'lights' || action === 'window-cleaner' || action === 'avatar-flames') {
       if (action === 'toss') {
         if (tossInFlight.current || performance.now() - lastToss.current < 750) return;
         tossInFlight.current = true;

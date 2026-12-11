@@ -11,6 +11,7 @@ import type { WorldCommand } from '../model/worldCommand';
 import { getDealerResults } from '../model/pokerRoundResults';
 import PokerVoteBreakdown from './PokerVoteBreakdown';
 import { usePokerFullscreen } from '../hooks/usePokerFullscreen';
+import { useKonamiCode } from '../hooks/useKonamiCode';
 
 export type { WorldCommand } from '../model/worldCommand';
 
@@ -43,6 +44,7 @@ const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, control
   const { fullscreen, toggleFullscreen, fullscreenButton } = usePokerFullscreen(workspace);
   const votes = room.players.filter(player => player.hasVoted).length;
   const results = getDealerResults(room);
+  useKonamiCode(ready && !activePanel && !toolsOpen, () => onCommand('avatar-flames'));
 
   useEffect(() => {
     if (!toolsOpen) return;

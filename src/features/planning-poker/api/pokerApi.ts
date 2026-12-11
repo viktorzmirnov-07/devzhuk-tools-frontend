@@ -1,5 +1,6 @@
 import { apiOrigin, apiRequest } from './siteApi';
 import { loadPokerAppearance, normalizePokerAppearance, type PreviewAppearance } from '../model/pokerPreviewAppearance';
+import type { PokerAvatarFlamesEvent } from '../model/pokerAvatarFlames';
 
 export interface RoomSession {
   code: string;
@@ -22,6 +23,7 @@ export interface RoomState {
   backstageOpen?: boolean;
   lightsOff?: boolean;
   windowCleaner?: { id: number; elapsedMs: number; receivedAt?: number } | null;
+  avatarFlames?: PokerAvatarFlamesEvent | null;
   chipTosses?: { id: number; playerId: number }[];
 }
 
@@ -36,7 +38,7 @@ export interface GameSettings {
   autoReveal: boolean;
 }
 
-export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss' | 'backstage' | 'lights' | 'window-cleaner';
+export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss' | 'backstage' | 'lights' | 'window-cleaner' | 'avatar-flames';
 
 const base = '/api/poker/rooms';
 
@@ -82,9 +84,12 @@ export const enterRoom = (name: string, code: string) => {
 
 const readRoom = (room: RoomState): RoomState => {
   const visit = room.windowCleaner;
+  const flames = room.avatarFlames;
+  const receivedAt = performance.now();
   return {
     ...room,
-    windowCleaner: visit ? { ...visit, receivedAt: performance.now() } : null,
+    windowCleaner: visit ? { ...visit, receivedAt } : null,
+    avatarFlames: flames ? { ...flames, receivedAt } : room.avatarFlames,
     players: room.players.map(player => player.appearance
       ? { ...player, appearance: normalizePokerAppearance(player.appearance) } : player),
   };
@@ -105,8 +110,10 @@ export const updateRoom = (
   action: 'name' | 'appearance' | TableAction,
   body: object,
 ) => {
-  const method = action === 'reveal' || action === 'next' || action === 'toss' || action === 'window-cleaner' ? 'POST' : 'PUT';
-  return request<RoomState>('/' + session.code + '/' + action, method, body, session.token).then(readRoom);
+  const method = action === 'reveal' || action === 'next' || action === 'toss' || action === 'window-cleaner'
+    || action === 'avatar-flames' ? 'POST' : 'PUT';
+  return request<RoomState>('/' + session.code + '/' + action, method, action === 'avatar-flames' ? undefined : body,
+    session.token).then(readRoom);
 };
 
 export const leaveRoom = (session: RoomSession) => {

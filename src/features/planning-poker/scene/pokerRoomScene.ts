@@ -9,6 +9,8 @@ import type { BufferGeometry, Material, Object3D } from 'three';
 import type { RoomState } from '../api/pokerApi';
 import { getDealerResults } from '../model/pokerRoundResults';
 import type { WorldCommand } from '../model/worldCommand';
+import { avatarFlamesAge, pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
+import { createPokerAvatarFlames } from './effects/pokerAvatarFlames';
 import { createSeatFurnitureBatches, PokerAvatar } from './avatars/pokerAvatar';
 import { releaseMeshes } from './materials/pokerMaterials';
 import { defaultPreviewAppearance } from '../model/pokerPreviewAppearance';
@@ -278,6 +280,17 @@ export const createPokerRoom3D = (
   let lightsOff = false;
   let cleanerVisitId: number | undefined;
   let cleanerEndsAt = 0;
+  let flameEventId: number | undefined;
+  let flamingPlayer = 0;
+  let flameFrameAt = 0;
+  let flameEndsAt = 0;
+  const avatarFlames = createPokerAvatarFlames();
+  const clearAvatarFlames = () => {
+    avatarFlames.stop();
+    avatarFlames.group.removeFromParent();
+    flamingPlayer = 0;
+    delete viewport.dataset.flamingPlayer;
+  };
   let commandsPending = false;
   let lastRoom: RoomState | undefined;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -319,6 +332,11 @@ export const createPokerRoom3D = (
     frame = 0;
     window.clearTimeout(idleTimer);
     if (stopped || document.hidden || !inView) return;
+    if (flamingPlayer) {
+      if (!avatarFlames.update(Math.max(0, now - flameFrameAt) / 1000, !motion.matches)) clearAvatarFlames();
+      flameFrameAt = now;
+    }
+    const flamesMoving = flamingPlayer !== 0 && !motion.matches;
     let moving = false, chipMoving = false;
     for (const seat of seats) {
       if (!seat.id) continue;
@@ -398,7 +416,7 @@ export const createPokerRoom3D = (
     seatingChanged = false;
     const scoreboardPageIn = dealer.faceCamera(camera, now, environment.ceiling.visible);
     moving ||= turning || doorMoving || spiderMoving || (cleanerVisiting && !motion.matches);
-    resolution.frame(now, moving || cameraMoved);
+    resolution.frame(now, moving || cameraMoved || flamesMoving);
     cameraMoved = false;
     renderer.setViewport(0, 0, width, height);
     // Static furniture and small idle gestures can reuse their shadow map.
@@ -407,13 +425,14 @@ export const createPokerRoom3D = (
     if (renderer.shadowMap.needsUpdate) lastShadowUpdate = now;
     wasMoving = moving;
     renderer.render(scene, camera);
-    if (moving) invalidate();
+    if (moving || flamesMoving) invalidate();
     else if (!motion.matches && seats.some(seat => seat.id !== 0))
       idleTimer = window.setTimeout(invalidate, 1000 / 16);
     else if (resolution.needsRestFrame)
       idleTimer = window.setTimeout(invalidate, 360);
     else {
-      const nextWake = Math.min(scoreboardPageIn, cleanerVisiting ? Math.max(1, cleanerEndsAt - now) : Infinity);
+      const nextWake = Math.min(scoreboardPageIn, cleanerVisiting ? Math.max(1, cleanerEndsAt - now) : Infinity,
+        flamingPlayer ? Math.max(1, flameEndsAt - now) : Infinity);
       if (Number.isFinite(nextWake)) idleTimer = window.setTimeout(invalidate, Math.ceil(nextWake));
     }
   };
@@ -575,6 +594,21 @@ export const createPokerRoom3D = (
         cleanerEndsAt = started + windowCleanerDuration;
         if (now < cleanerEndsAt) environment.playWindowCleaner(started);
       }
+      const flames = room.avatarFlames;
+      if (flamingPlayer && (!flames || !activeIds.has(flamingPlayer))) clearAvatarFlames();
+      if (flames && flames.id !== flameEventId) {
+        flameEventId = flames.id;
+        const target = seats.find(seat => seat.id === flames.playerId && seat.departedAt === null);
+        const age = avatarFlamesAge(flames, now);
+        if (target && age < pokerAvatarFlameDurationMs) {
+          target.actor.add(avatarFlames.group);
+          avatarFlames.start(age / 1000);
+          flamingPlayer = target.id;
+          flameFrameAt = now;
+          flameEndsAt = now + pokerAvatarFlameDurationMs - age;
+          viewport.dataset.flamingPlayer = String(target.id);
+        }
+      }
       const open = room.backstageOpen === true;
       if (initialSnapshot || open !== backstageOpen) {
         backstageOpen = open;
@@ -650,6 +684,7 @@ export const createPokerRoom3D = (
       releasePropPointer();
       spider.dispose();
       cameraInput.dispose();
+      avatarFlames.dispose();
       seatFurniture.dispose();
       dealer.dispose();
       chipSet.dispose();
@@ -665,6 +700,7 @@ export const createPokerRoom3D = (
       delete viewport.dataset.playerCount;
       delete viewport.dataset.leavingPlayerCount;
       delete viewport.dataset.sippingPlayers;
+      delete viewport.dataset.flamingPlayer;
     },
   };
 };

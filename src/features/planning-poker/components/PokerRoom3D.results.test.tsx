@@ -34,6 +34,20 @@ it('keeps first person, character and exit accessible with the Controls menu clo
   expect(setFirstPerson).toHaveBeenCalledWith(true);
 });
 
+it('lets the only player in a 3D room enter the Konami Code', async () => {
+  const onCommand = vi.fn();
+  render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
+    onCommand={onCommand} room={makeRoom([null])} />);
+  await screen.findByText(/Drag to rotate/);
+
+  for (const key of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft',
+    'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a']) {
+    fireEvent.keyDown(document.body, { key });
+  }
+
+  expect(onCommand).toHaveBeenCalledExactlyOnceWith('avatar-flames');
+});
+
 it('shows the dealer’s grouped estimates only between reveal and the next round', async () => {
   const room = makeRoom([...Array(2).fill('13'), ...Array(8).fill('5'), ...Array(5).fill('3'), null]);
   const props = { workspace: { current: null }, onUnavailable: vi.fn(), pending: false, onCommand: vi.fn() };
