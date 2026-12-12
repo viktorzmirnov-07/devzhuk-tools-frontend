@@ -5,7 +5,7 @@ export type PokerAvatarFlamesEvent = {
   receivedAt?: number;
 };
 
-export const pokerAvatarFlameDurationMs = 3600;
+export const pokerAvatarFlameDurationMs = 12_000;
 
 export const avatarFlamesAge = (event: PokerAvatarFlamesEvent, now = performance.now()) =>
   Math.max(0, event.elapsedMs + now - (event.receivedAt ?? now));

@@ -1,11 +1,13 @@
-import { Box3, Frustum, Group, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three';
-import type { BufferGeometry, Camera, Object3D } from 'three';
+import { Box3, Frustum, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Vector3 } from 'three';
+import type { BufferGeometry, Camera, Material, Object3D } from 'three';
 import { createPreviewAvatar } from './pokerPreviewAvatar';
+import type { DeparturePose } from './pokerDeparture';
 import { samePokerAppearance, type PreviewAppearance } from '../../model/pokerPreviewAppearance';
 import type { PokerFurniture } from '../environment/pokerFurniture';
 
 export class PokerAvatar extends Group {
   private readonly chair: Group;
+  private readonly chairFade = new Map<Mesh, Material>();
   readonly opaqueFurniture: Mesh[];
   private person?: ReturnType<typeof createPreviewAvatar>;
   private appearance?: PreviewAppearance;
@@ -31,8 +33,9 @@ export class PokerAvatar extends Group {
       this.add(person.root);
     } else if (!samePokerAppearance(this.appearance, appearance)) {
       this.person.setAppearance(appearance);
-    }
+    } else return false;
     this.appearance = appearance;
+    return true;
   }
 
   setFirstPerson(value: boolean) {
@@ -42,11 +45,44 @@ export class PokerAvatar extends Group {
 
   setIdle(time: number | null, playerId: number) { this.person?.setIdle(time, playerId); }
   setSip(progress: number) { this.person?.setSipProgress(progress); }
-  setDeparture(progress: number) { this.person?.setDeparture(progress, true); }
+
+  private fadeChair(opacity: number) {
+    // The furniture batches share materials. Only the moving chair needs
+    // private copies, and only for the fraction of a second it fades.
+    if (opacity > 0 && opacity < 1) {
+      for (const mesh of this.chair.children) {
+        if (!(mesh instanceof Mesh)) continue;
+        if (!this.chairFade.has(mesh)) {
+          this.chairFade.set(mesh, mesh.material);
+          mesh.material = mesh.material.clone();
+          mesh.material.transparent = true;
+          mesh.material.depthWrite = false;
+        }
+        mesh.material.opacity = opacity;
+      }
+    } else {
+      for (const [mesh, original] of this.chairFade) {
+        (mesh.material as Material).dispose();
+        mesh.material = original;
+      }
+      this.chairFade.clear();
+    }
+    this.chair.visible = opacity > 0;
+  }
+
+  setDeparture(progress: number, pose?: DeparturePose) {
+    // Slide the vacated chair out as the player stands, then retire it before
+    // the first step. The coaster and glass stay at their table coordinates.
+    this.chair.position.z = -.48 * MathUtils.smoothstep(progress, 0, .20);
+    this.fadeChair(1 - MathUtils.smoothstep(progress, .12, .26));
+    this.person?.setDeparture(progress, pose);
+  }
   placeName(out: Vector3) { this.person?.placeAboveHead(out); }
   getEye() { return this.person?.getEye() ?? null; }
 
   vacate() {
+    this.chair.position.z = 0;
+    this.fadeChair(1);
     this.person?.dispose();
     this.person = undefined;
     this.appearance = undefined;

@@ -8,6 +8,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { createRoom, disconnectRoom, enterRoom, getRoom, leaveRoom, PokerError, updateRoom } from '../api/pokerApi';
 import type { JoinedRoom, RoomSession, TableAction } from '../api/pokerApi';
 import type { PreviewAppearance } from '../model/pokerPreviewAppearance';
+import type { PlayTicTacToe } from '../model/pokerArcade';
+import { ArcadeSession } from '../api/arcadeApi';
 import CreateGame from './CreateGame';
 import PokerTable from './PokerTable';
 import './PlanningPoker.css';
@@ -198,15 +200,17 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
     });
   };
 
-  const changeAppearance = async (appearance: PreviewAppearance) => {
+  const sendSideAction = async (action: 'appearance' | 'tic-tac-toe', details: object) => {
     if (!session || !room) throw new Error('Your seat is unavailable.');
-    const updated = await updateRoom(session, 'appearance', { appearance });
+    const updated = await updateRoom(session, action, details);
     dispatch(snapshotReceived({ visitId: session.visitId, room: updated, source: 'command' }));
   };
+  const changeAppearance = (appearance: PreviewAppearance) => sendSideAction('appearance', { appearance });
+  const playTicTacToe: PlayTicTacToe = command => sendSideAction('tic-tac-toe', command);
 
   const act = (action: TableAction, details?: object) => {
     if (!session || !room) return;
-    if (action === 'toss' || action === 'lights' || action === 'window-cleaner' || action === 'avatar-flames') {
+    if (action === 'toss' || action === 'lights' || action === 'cabinet' || action === 'window-cleaner' || action === 'avatar-flames' || action === 'confetti') {
       if (action === 'toss') {
         if (tossInFlight.current || performance.now() - lastToss.current < 750) return;
         tossInFlight.current = true;
@@ -294,16 +298,19 @@ const PlanningPoker = ({ renderToolbar }: { renderToolbar?: (profile: ReactNode)
           {error && <Alert severity="error">{error}</Alert>}
         </main>
       ) : (
-        <PokerTable
-          key={room.code + '-' + room.playerId}
-          room={room}
-          pending={pending}
-          reconnecting={reconnecting}
-          error={error}
-          onLeave={exitRoom}
-          onChangeAppearance={changeAppearance}
-          onAction={act}
-        />
+        <ArcadeSession.Provider value={session}>
+          <PokerTable
+            key={room.code + '-' + room.playerId}
+            room={room}
+            pending={pending}
+            reconnecting={reconnecting}
+            error={error}
+            onLeave={exitRoom}
+            onChangeAppearance={changeAppearance}
+            onPlayTicTacToe={playTicTacToe}
+            onAction={act}
+          />
+        </ArcadeSession.Provider>
       )}
       <footer className="poker-footer">
         <span>Written by <a href="https://devzhuk.com/" target="_blank" rel="noopener noreferrer">Viktor Zhuk</a></span>

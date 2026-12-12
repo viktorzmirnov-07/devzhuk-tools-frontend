@@ -1,0 +1,25 @@
+.arcade-identity { display: grid; gap: 14px; padding: 2px 2px 6px; text-align: left; }
+.arcade-identity :is(section, form) { display: grid; gap: 10px; min-width: 0; }
+.arcade-identity section { border-top: 1px solid #41635b; padding-top: 14px; }
+.arcade-identity h3, .arcade-identity :is(form, section) > div:not(.MuiFormControl-root) {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.arcade-identity h3 { margin: 0; font-size: 15px; }
+.arcade-identity h3 svg { font-size: 19px; color: #efc781; }
+.arcade-identity p, .arcade-identity strong { color: #b2c8bc; line-height: 1.4; font-size: 13px; margin: 0; }
+.arcade-identity strong { color: #91dbb7; }
+.arcade-identity :is(.MuiButton-root,.MuiIconButton-root) { color: #efc781; min-height: 38px; font-size: 13px; }
+.arcade-identity .MuiButton-contained { color: #142823; background: #efc781; }
+.arcade-identity .MuiButton-outlined { border-color: #b99458; }
+.arcade-identity button:disabled { opacity: .55; }
+.arcade-identity .MuiTextField-root { margin-top: 4px; }
+.arcade-identity .MuiOutlinedInput-root { color: #fff4d8; background: #0c2020; }
+.arcade-identity .MuiOutlinedInput-root fieldset { border-color: #537869; }
+.arcade-identity .MuiInputLabel-root { color: #b2c8bc; }
+.arcade-identity .arcade-code {
+  user-select: text; padding: 5px 8px; border-radius: 6px; background: #0a1e1b; border: 1px solid #537869;
+}
+.arcade-identity code { user-select: all; flex: 1; font: 14px/1.4 Consolas, monospace; overflow-wrap: anywhere; }
+@container (max-width: 320px) {
+  .arcade-identity .MuiButton-root { font-size: 12px; padding-inline: 8px; }
+}

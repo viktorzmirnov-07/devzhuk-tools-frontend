@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, CanvasTexture, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, MathUtils,
-  Mesh, MeshStandardMaterial, Object3D, SRGBColorSpace,
+  BoxGeometry, CanvasTexture, Color, CylinderGeometry, DynamicDrawUsage, InstancedMesh, MathUtils,
+  Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, SRGBColorSpace,
 } from 'three';
 import type { Scene, Texture } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -217,7 +217,8 @@ export const createTableChips = (scene: Scene, colors: readonly number[]) => {
   };
 };
 
-export const createVoteCard = (backPrint: Texture) => {
+// Lazily print one of each revealed value, shared by every player with that vote.
+const printVote = (value: string, outlier: boolean) => {
   const canvas = document.createElement('canvas');
   canvas.width = 192; canvas.height = 268;
   const ctx = canvas.getContext('2d')!;
@@ -226,49 +227,100 @@ export const createVoteCard = (backPrint: Texture) => {
   ctx.textBaseline = 'alphabetic';
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace; map.anisotropy = 8;
-  const edge = new MeshStandardMaterial({ color: '#e1d6c3', roughness: .9 });
-  const face = new MeshStandardMaterial({ map, roughness: .88 });
-  const back = new MeshStandardMaterial({ map: backPrint, roughness: .88 });
-  const card = new Group();
-  card.name = 'Vote card';
-  card.rotation.order = 'YXZ';
-  const geometry = new BoxGeometry(cardWidth, cardLength, cardThickness);
-  // The four paper edges occupy a contiguous index range before the two printed faces.
-  const [frontFace, backFace] = geometry.groups.slice(-2);
-  geometry.clearGroups();
-  geometry.addGroup(0, frontFace.start, 0);
-  geometry.addGroup(frontFace.start, frontFace.count, 1);
-  geometry.addGroup(backFace.start, backFace.count, 2);
-  const paper = new Mesh(geometry, [edge, face, back]);
-  paper.receiveShadow = true;
-  card.add(paper);
+  ctx.fillStyle = outlier ? '#f4be68' : '#fbf4e4';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = outlier ? '#382615' : '#b6a075';
+  ctx.lineWidth = outlier ? 5 : 2;
+  ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+  if (outlier) {
+    ctx.lineWidth = 1;
+    ctx.strokeRect(8.5, 8.5, canvas.width - 17, canvas.height - 17);
+  }
+  const ink = ctx.measureText(value);
+  const width = Math.max(1, ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight);
+  const height = Math.max(1, ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent);
+  const fitWidth = (canvas.width - 20) / width;
+  // Keep multi-digit values tall and even the longest custom label at least a quarter-card high.
+  const inkHeight = MathUtils.clamp(height * fitWidth / .55, canvas.height / 4, canvas.height - 24);
+  const scaleY = inkHeight / height;
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(Math.min(fitWidth, scaleY), scaleY);
+  ctx.fillStyle = outlier ? '#382615' : '#193e37';
+  ctx.fillText(value, (ink.actualBoundingBoxLeft - ink.actualBoundingBoxRight) / 2,
+    (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2);
+  ctx.restore();
+  return new MeshStandardMaterial({ map, roughness: .88 });
+};
+
+// Two draws for the whole face-down deck. Only the changing transforms are
+// uploaded while flipping, and no card has a printed value before reveal.
+export const createVoteCards = (scene: Scene, backPrint: Texture) => {
+  const body = new BoxGeometry(cardWidth, cardLength, cardThickness);
+  const [front, back] = body.groups.slice(-2);
+  body.clearGroups();
+  body.addGroup(0, front.start, 0);
+  body.addGroup(back.start, back.count, 1);
+  const stock = new InstancedMesh(body, [
+    new MeshStandardMaterial({ color: '#e1d6c3', roughness: .9 }),
+    new MeshStandardMaterial({ map: backPrint, roughness: .88 }),
+  ], 32);
+  stock.name = 'Vote card backs';
+  stock.instanceMatrix.setUsage(DynamicDrawUsage);
+  stock.receiveShadow = true;
+  stock.frustumCulled = false;
+  stock.count = 0;
+  scene.add(stock);
+  const face = new PlaneGeometry(cardWidth, cardLength).translate(0, 0, cardThickness / 2);
+  const prints = new Map<string, InstancedMesh>();
+  const cards: (Object3D & { print?: InstancedMesh })[] = [];
+  const add = (batch: InstancedMesh, card: Object3D) => batch.setMatrixAt(batch.count++, card.matrix);
+  const upload = (batch: InstancedMesh) => {
+    batch.visible = batch.count > 0;
+    if (!batch.visible) return;
+    batch.instanceMatrix.clearUpdateRanges();
+    batch.instanceMatrix.addUpdateRange(0, batch.count * 16);
+    batch.instanceMatrix.needsUpdate = true;
+  };
   return {
-    card,
-    drawVote(value: string, outlier = false) {
-      ctx.fillStyle = outlier ? '#f4be68' : '#fbf4e4';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = outlier ? '#382615' : '#b6a075';
-      ctx.lineWidth = outlier ? 5 : 2;
-      ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
-      if (outlier) {
-        ctx.lineWidth = 1;
-        ctx.strokeRect(8.5, 8.5, canvas.width - 17, canvas.height - 17);
+    make() {
+      const card: typeof cards[number] = new Object3D();
+      card.rotation.order = 'YXZ';
+      card.visible = false;
+      cards.push(card);
+      return card;
+    },
+    print(card: typeof cards[number], value: string | null, outlier: boolean) {
+      if (value === null) { card.print = undefined; return; }
+      const key = (outlier ? '1' : '0') + value;
+      let print = prints.get(key);
+      if (!print) {
+        print = new InstancedMesh(face, printVote(value, outlier), 32);
+        print.name = 'Revealed vote';
+        print.instanceMatrix.setUsage(DynamicDrawUsage);
+        print.frustumCulled = false;
+        print.receiveShadow = true;
+        prints.set(key, print);
+        scene.add(print);
       }
-      const ink = ctx.measureText(value);
-      const width = Math.max(1, ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight);
-      const height = Math.max(1, ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent);
-      const fitWidth = (canvas.width - 20) / width;
-      // Keep multi-digit values tall and even the longest custom label at least a quarter-card high.
-      const inkHeight = MathUtils.clamp(height * fitWidth / .55, canvas.height / 4, canvas.height - 24);
-      const scaleY = inkHeight / height;
-      ctx.save();
-      ctx.translate(canvas.width / 2, canvas.height / 2);
-      ctx.scale(Math.min(fitWidth, scaleY), scaleY);
-      ctx.fillStyle = outlier ? '#382615' : '#193e37';
-      ctx.fillText(value, (ink.actualBoundingBoxLeft - ink.actualBoundingBoxRight) / 2,
-        (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2);
-      ctx.restore();
-      map.needsUpdate = true;
+      card.print = print;
+    },
+    update() {
+      stock.count = 0;
+      for (const print of prints.values()) print.count = 0;
+      for (const card of cards) {
+        if (!card.visible) continue;
+        card.updateMatrix();
+        add(stock, card);
+        if (card.print) add(card.print, card);
+      }
+      upload(stock);
+      for (const print of prints.values()) upload(print);
+    },
+    dispose() {
+      // Geometry, maps and materials belong to the scene and releaseMeshes.
+      stock.dispose();
+      for (const print of prints.values()) print.dispose();
     },
   };
 };

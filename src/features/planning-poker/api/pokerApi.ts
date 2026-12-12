@@ -1,6 +1,7 @@
 import { apiOrigin, apiRequest } from './siteApi';
 import { loadPokerAppearance, normalizePokerAppearance, type PreviewAppearance } from '../model/pokerPreviewAppearance';
 import type { PokerAvatarFlamesEvent } from '../model/pokerAvatarFlames';
+import type { TicTacToeState } from '../model/pokerArcade';
 
 export interface RoomSession {
   code: string;
@@ -21,9 +22,12 @@ export interface RoomState {
   players: { id: number; name: string; hasVoted: boolean; vote: string | null; appearance?: PreviewAppearance; lastSipRound?: number; seatIndex?: number }[];
   chipTossCount?: number;
   backstageOpen?: boolean;
+  cabinetOpen?: boolean;
   lightsOff?: boolean;
   windowCleaner?: { id: number; elapsedMs: number; receivedAt?: number } | null;
   avatarFlames?: PokerAvatarFlamesEvent | null;
+  confetti?: { id: number; elapsedMs: number; receivedAt?: number } | null;
+  ticTacToe?: TicTacToeState | null;
   chipTosses?: { id: number; playerId: number }[];
 }
 
@@ -38,7 +42,7 @@ export interface GameSettings {
   autoReveal: boolean;
 }
 
-export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss' | 'backstage' | 'lights' | 'window-cleaner' | 'avatar-flames';
+export type TableAction = 'vote' | 'story' | 'reveal' | 'next' | 'host' | 'toss' | 'backstage' | 'cabinet' | 'lights' | 'window-cleaner' | 'avatar-flames' | 'confetti';
 
 const base = '/api/poker/rooms';
 
@@ -48,12 +52,13 @@ export class PokerError extends Error {
   }
 }
 
-const request = async <T>(
+export const request = async <T>(
   path: string,
   method: string,
   body?: object,
   token?: string,
   signal?: AbortSignal,
+  keepalive = false,
 ): Promise<T> => {
   const headers = new Headers();
   if (token) headers.set('Authorization', 'Bearer ' + token);
@@ -62,6 +67,7 @@ const request = async <T>(
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
+    keepalive,
     signal: signal
       ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
       : AbortSignal.timeout(10000),
@@ -90,6 +96,7 @@ const readRoom = (room: RoomState): RoomState => {
     ...room,
     windowCleaner: visit ? { ...visit, receivedAt } : null,
     avatarFlames: flames ? { ...flames, receivedAt } : room.avatarFlames,
+    confetti: room.confetti ? { ...room.confetti, receivedAt } : null,
     players: room.players.map(player => player.appearance
       ? { ...player, appearance: normalizePokerAppearance(player.appearance) } : player),
   };
@@ -107,11 +114,11 @@ export const getRoom = (session: RoomSession, signal: AbortSignal) => {
 
 export const updateRoom = (
   session: RoomSession,
-  action: 'name' | 'appearance' | TableAction,
+  action: 'name' | 'appearance' | 'tic-tac-toe' | TableAction,
   body: object,
 ) => {
   const method = action === 'reveal' || action === 'next' || action === 'toss' || action === 'window-cleaner'
-    || action === 'avatar-flames' ? 'POST' : 'PUT';
+    || action === 'avatar-flames' || action === 'confetti' || action === 'tic-tac-toe' ? 'POST' : 'PUT';
   return request<RoomState>('/' + session.code + '/' + action, method, action === 'avatar-flames' ? undefined : body,
     session.token).then(readRoom);
 };

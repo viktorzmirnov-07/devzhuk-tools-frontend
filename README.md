@@ -2,7 +2,7 @@
 
 DevZhuk Tools is a browser workspace for team estimation, text analysis, and data conversion. Start a Planning Poker room for your team, or open a text utility and work directly in the browser.
 
-[Open DevZhuk Tools](https://tools.devzhuk.com/) · [Planning Poker API](https://github.com/viktorzmirnov-07/devzhuk-tools-api)
+[Open DevZhuk Tools](https://tools.devzhuk.com/) · [Start Planning Poker](https://tools.devzhuk.com/#poker) · [Planning Poker API](https://github.com/viktorzmirnov-07/devzhuk-tools-api)
 
 ## Explore the tools
 
@@ -24,15 +24,31 @@ The deck estimate is the numeric mean rounded to the nearest card. Exact ties ro
 
 ### Play in 3D
 
-Select **Enter 3D** in a room to sit at the interactive table. The toolbar gives you **FPV**, **Your character**, and **Exit 3D**. Change your model, hairstyle, clothing, and accessories in **Your character**. Your browser remembers a separate look for each model, and other players see your selected look. Each player’s first vote in a round triggers a shared cocktail sip.
-
-[Try the two-seat lounge](https://tools.devzhuk.com/#poker-preview) for a practice round with a simulated second player.
+Select **Enter 3D** in a multiplayer room. To practice on your own, [try the two-seat lounge](https://tools.devzhuk.com/#poker-preview) and reveal a round with a simulated teammate.
 
 ![The two-seat 3D poker lounge with the character editor and completed round on screen](docs/images/poker-lounge.png)
 
-Drag to orbit the table, use the arrow keys, or use **Enter fullscreen** beside **Controls**. Knock twice on the window to call the cleaner, toggle the lights by the coffee station, or touch the spider. Keyboard users can reach the room objects with Tab.
+| In a 3D room | What you can do |
+| --- | --- |
+| **Your character** | Choose clothes, hair and accessories, or try **Shuffle**. Other players see your current look. **Save look** keeps a favorite on this device. |
+| **Camera** | Drag or use the arrow keys to look around. Scroll or pinch to zoom. Select **FPV** for the view from your seat. |
+| **Room lighting** | Select the clock to switch from **Local time** to Morning, Noon, Afternoon, Sunset or Night. This changes only your view in the current tab. |
+| **Controls → Graphics quality** | Leave **Automatic** on to adapt to your device, or choose **Performance**, **Balanced** or **High**. |
+| **Exit 3D** | Switch back to the standard table and keep your seat and vote. |
 
 For two seats on one computer, create a room in one browser profile and open the invite in a private window or a second profile. Tabs sharing a visitor cookie resume the same seat.
+
+### Play between rounds
+
+Open **Controls** in a 3D room. Start **Snake** or **Brass Blocks** for a solo game. **Zoom out to table** pauses the game so you can vote and return to it while the 3D room stays open.
+
+For **Tic-tac-toe**, choose **Find a match** or **Join as O**. Players pair up in the order they join. Several pairs can play at once, and you can return to the table while waiting for your turn.
+
+Select the trophy in a game to see the **Leaderboard**. Each game shows the all-time top 25 across rooms. Solo games rank by personal best and Tic-tac-toe ranks by wins.
+
+Your record starts private. To appear in the rankings, select **Go public**, choose an alias and select **Join leaderboard**. This publishes all three game records under your alias. **Profile & code → Go private** hides them again without losing your scores.
+
+To play on a second device, select **Profile & code → Create code**. Save the private code somewhere safe before leaving that screen. On the other device, select **Use a code** in the same menu. Anyone with the code can manage the record. Changing profiles keeps their scores separate.
 
 ## Text and data utilities
 

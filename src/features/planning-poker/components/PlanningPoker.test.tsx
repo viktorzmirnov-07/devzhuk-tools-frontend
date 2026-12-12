@@ -147,6 +147,21 @@ test('a returning player edits the server look and rapid changes share the lates
   expect(screen.getByRole('button', { name: 'Your character' })).toHaveFocus();
 });
 
+test('keeps the 3D wardrobe dialog in the workspace and returns keyboard focus when closed', async () => {
+  const user = userEvent.setup();
+  localStorage.setItem('planning-poker.table-view', '3d');
+  render(<PokerTable room={guestRoom()} pending={false} reconnecting={false} error=""
+    onLeave={vi.fn()} onAction={vi.fn()} onChangeAppearance={vi.fn()} />);
+  const button = screen.getByRole('button', { name: 'Your character' });
+  const workspace = screen.getByRole('main');
+  await user.click(button);
+  const dialog = await within(workspace).findByRole('dialog', { name: 'Your character' });
+  expect(within(dialog).getByRole('button', { name: 'Save look' })).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+});
+
 test('restores an interrupted wardrobe edit only for the seat that made it', async () => {
   const user = userEvent.setup();
   let finish!: () => void;

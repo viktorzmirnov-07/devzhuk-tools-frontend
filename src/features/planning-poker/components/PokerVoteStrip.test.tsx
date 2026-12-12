@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react';
 import type { RoomState } from '../api/pokerApi';
 import PokerVoteStrip from './PokerVoteStrip';
 import { getDealerResults } from '../model/pokerRoundResults';
+import { decks } from '../model/pokerDecks';
 
 const onCommand = vi.fn();
 const room: RoomState = {
@@ -14,6 +15,25 @@ const room: RoomState = {
 afterEach(() => {
   cleanup();
   onCommand.mockClear();
+});
+
+it.each(decks)('keeps every $id estimate and both host controls in the compact layout', ({ cards }) => {
+  const state = { ...room, deck: [...cards] };
+  const view = render(<PokerVoteStrip room={state} pending={false} onCommand={onCommand} results={null} />);
+  const strip = view.getByRole('group', { name: '3D table controls' });
+  expect(strip).toHaveClass('compact');
+  expect(Number(strip.style.getPropertyValue('--deck-columns')) * 2).toBeGreaterThanOrEqual(cards.length + 3);
+  expect(view.getByRole('group', { name: 'Choose your estimate' }).querySelectorAll('button')).toHaveLength(cards.length);
+  expect(view.getByRole('button', { name: 'Reveal cards' })).toBeVisible();
+  expect(view.getByRole('button', { name: 'Toss chip' })).toBeVisible();
+});
+
+it('preserves long custom card names in the scrollable deck', () => {
+  const state = { ...room, deck: ['Small', 'Extra large'] };
+  const view = render(<PokerVoteStrip room={state} pending={false} onCommand={onCommand} results={null} />);
+  expect(view.getByRole('group', { name: '3D table controls' })).not.toHaveClass('compact');
+  fireEvent.click(view.getByRole('button', { name: 'Extra large' }));
+  expect(onCommand).toHaveBeenCalledWith('vote', 'Extra large');
 });
 
 it('keeps a keyboard-selected card focused while saving and restores the deck in the next round', () => {

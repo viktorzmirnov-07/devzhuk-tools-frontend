@@ -1,0 +1,26 @@
+html:has(.poker-room-viewport.club-active) { scrollbar-gutter: auto; overflow: hidden; }
+.poker-room-3d .poker-room-viewport.club-active {
+  position: fixed; inset: 0; width: 100%; height: 100dvh; z-index: 1400; background: #070604;
+}
+.club-active > :not(.poker-club, canvas) { visibility: hidden; }
+.poker-club .MuiBackdrop-root { background: transparent; }
+.club-view {
+  position: absolute; inset: 0; outline: none; display: grid; justify-items: center;
+  color: #fff3d4; overflow: auto; overscroll-behavior: contain;
+}
+.club-view .club-close {
+  position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px;
+  border: 1px solid #ecd29170; color: #fff2d6; background: #0c1719d9; width: 44px; height: 44px;
+}
+.club-view.note { align-items: center; background: #07080575; }
+.club-invitation {
+  text-align: center; padding: 18px 26px; background: linear-gradient(120deg, #f8ebcc, #eddbab);
+  color: #412619; border: 6px double #ad8041; outline: 7px solid #f9e6bb;
+  box-shadow: 0 15px 40px #100905aa; transform: rotate(-5deg); font: 18px Georgia, serif;
+}
+.club-invitation strong { text-transform: uppercase; color: #7d3123; font-size: 15px; letter-spacing: 3px; }
+.club-invitation div { color: #2c201a; font: bold clamp(38px, 8vw, 60px)/1.45 Georgia, serif; letter-spacing: .18em; padding-left: .18em; }
+@media (prefers-reduced-motion: no-preference) {
+  .club-invitation { animation: club-fade .6s .35s both; }
+}
+@keyframes club-fade { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: none; } }

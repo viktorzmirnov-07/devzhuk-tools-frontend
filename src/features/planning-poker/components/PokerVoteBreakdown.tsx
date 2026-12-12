@@ -47,7 +47,8 @@ const PokerVoteBreakdown = ({ results }: { results: DealerResults }) => {
       <ul className="poker-hud-breakdown" aria-label="Vote breakdown" onScroll={dismiss}>
         {results.groups.map(({ card, label, count }) => (
           <li key={card}>
-            <Button type="button" aria-label={label + ', ' + count + (count === 1 ? ' person' : ' people')}
+            <Button type="button" className={results.outlierCards.has(card) ? 'outlier' : undefined}
+              aria-label={label + ', ' + count + (count === 1 ? ' person' : ' people')}
               aria-describedby={active === card ? tipId : undefined}
               onPointerEnter={event => {
                 if (event.pointerType === 'mouse' && active !== card) {

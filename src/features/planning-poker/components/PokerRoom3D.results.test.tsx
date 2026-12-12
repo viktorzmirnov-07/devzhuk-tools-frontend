@@ -3,15 +3,24 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { RoomState } from '../api/pokerApi';
 import PokerRoom3D from './PokerRoom3D';
 import { getDealerResults } from '../model/pokerRoundResults';
+import { loadPokerQuality, savePokerQuality } from '../model/pokerQuality';
+import { loadPokerLighting, savePokerLighting } from '../model/pokerLighting';
+import { loadFridgeAccess } from '../model/pokerCabinet';
 
 vi.mock('../scene/avatars/pokerPreviewAvatar', () => ({
   loadPreviewAvatarModels: async () => {}, releasePreviewAvatarModels: () => {},
 }));
-const { viewSet, setFirstPerson } = vi.hoisted(() => ({ viewSet: vi.fn(), setFirstPerson: vi.fn() }));
+const { viewSet, setFirstPerson, setQuality, setLighting, createScene } = vi.hoisted(() => {
+  const viewSet = vi.fn(), setFirstPerson = vi.fn(), setQuality = vi.fn(), setLighting = vi.fn();
+  const createScene = vi.fn(() => ({ update() {}, dispose() {}, focusArcade: vi.fn(), focusClub: vi.fn(),
+    tapPillow: vi.fn(), viewSet, setFirstPerson, setQuality, setLighting }));
+  return { viewSet, setFirstPerson, setQuality, setLighting, createScene };
+});
 vi.mock('../scene/pokerRoomScene', () => ({
-  createPokerRoom3D: () => ({ update() {}, dispose() {}, viewSet, setFirstPerson }),
+  createPokerRoom3D: createScene,
 }));
 afterEach(cleanup);
+afterEach(() => localStorage.removeItem('planning-poker.keepsake.v1'));
 
 const makeRoom = (cards: (string | null)[]): RoomState => {
   return {
@@ -34,6 +43,144 @@ it('keeps first person, character and exit accessible with the Controls menu clo
   expect(setFirstPerson).toHaveBeenCalledWith(true);
 });
 
+it('updates graphics on the active scene, remembers the setting locally and restores focus on Escape', async () => {
+  savePokerQuality('balanced');
+  createScene.mockClear();
+  const onCommand = vi.fn();
+  render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
+    onCommand={onCommand} room={makeRoom([null])} />);
+  await screen.findByText(/Drag to rotate/);
+  expect(createScene.mock.calls[0].at(-2)).toBe('balanced');
+  const tools = screen.getByRole('button', { name: 'Table controls' });
+  fireEvent.click(tools);
+  const quality = screen.getByRole('combobox', { name: 'Graphics quality' });
+  expect(quality).toHaveValue('balanced');
+  expect(within(quality).getAllByRole('option').map(option => option.textContent))
+    .toEqual(['Automatic', 'Performance', 'Balanced', 'High']);
+  fireEvent.change(quality, { target: { value: 'performance' } });
+  expect(setQuality).toHaveBeenCalledWith('performance');
+  expect(loadPokerQuality()).toBe('performance');
+  fireEvent.change(quality, { target: { value: 'auto' } });
+  expect(setQuality).toHaveBeenLastCalledWith('auto');
+  expect(createScene).toHaveBeenCalledTimes(1);
+  expect(onCommand).not.toHaveBeenCalled();
+  fireEvent.keyDown(quality, { key: 'Escape' });
+  expect(tools).toHaveFocus();
+  expect(tools).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('lets the clock choose all five skies without broadcasting or rebuilding the room', async () => {
+  savePokerLighting('local');
+  createScene.mockClear();
+  setLighting.mockClear();
+  const onCommand = vi.fn();
+  render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
+    onCommand={onCommand} room={makeRoom([null])} />);
+  await screen.findByText(/Drag to rotate/);
+  expect(createScene.mock.calls[0].at(-1)).toBe('local');
+  const clock = screen.getByRole('button', { name: 'Room lighting' });
+  fireEvent.click(clock);
+  const picker = screen.getByRole('dialog', { name: 'Room lighting' });
+  expect(clock.closest('header')).toContainElement(picker);
+  const local = within(picker).getByRole('switch', { name: 'Local time' });
+  const slider = within(picker).getByRole('slider', { name: 'Time of day' });
+  expect(local).toBeChecked();
+  expect(slider).toHaveFocus();
+  fireEvent.click(local);
+  fireEvent.keyDown(slider, { key: 'Home' });
+  for (const [index, label] of ['Morning', 'Noon', 'Afternoon', 'Sunset', 'Night'].entries()) {
+    if (index) fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(slider).toHaveAttribute('aria-valuetext', label);
+    expect(setLighting).toHaveBeenLastCalledWith(label.toLowerCase());
+    expect(loadPokerLighting()).toBe(label.toLowerCase());
+  }
+  expect(local).not.toBeChecked();
+  fireEvent.click(local);
+  expect(setLighting).toHaveBeenLastCalledWith('local');
+  expect(loadPokerLighting()).toBe('local');
+  expect(createScene).toHaveBeenCalledTimes(1);
+  expect(onCommand).not.toHaveBeenCalled();
+  fireEvent.keyDown(slider, { key: 'Escape' });
+  expect(clock).toHaveFocus();
+  expect(clock).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('restores a preset in this tab, and opens lighting and table controls one at a time', async () => {
+  savePokerLighting('sunset');
+  createScene.mockClear();
+  render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
+    onCommand={vi.fn()} room={makeRoom([null])} />);
+  await screen.findByText(/Drag to rotate/);
+  expect(createScene.mock.calls[0].at(-1)).toBe('sunset');
+  const tools = screen.getByRole('button', { name: 'Table controls' });
+  const clock = screen.getByRole('button', { name: 'Room lighting' });
+  fireEvent.click(tools);
+  fireEvent.click(clock);
+  expect(tools).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Sunset');
+  fireEvent.click(tools);
+  expect(clock).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('combobox', { name: 'Graphics quality' })).toBeVisible();
+  fireEvent.click(clock);
+  fireEvent.pointerDown(document.body);
+  expect(clock).toHaveAttribute('aria-expanded', 'false');
+  savePokerLighting('local');
+});
+
+it('opens the roster from the voting count and keeps the story available', async () => {
+  const room = { ...makeRoom(['3', null]), revealed: false, story: 'Finish mobile layout' };
+  const onCommand = vi.fn();
+  render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
+    onCommand={onCommand} room={room} />);
+  await screen.findByText(/Drag to rotate/);
+  fireEvent.click(screen.getByRole('button', { name: 'Players, 1 of 2 voted' }));
+  expect(onCommand).toHaveBeenCalledWith('players');
+  const story = screen.getByRole('button', { name: 'Current story' });
+  expect(story).toHaveTextContent(room.story);
+  fireEvent.click(story);
+  expect(onCommand).toHaveBeenLastCalledWith('story');
+});
+
+it('lets a new visitor unlock the fridge privately at the table, never from a field or the note', async () => {
+  const type = (target: HTMLElement) => {
+    for (const key of '1337') fireEvent.keyDown(target, { key });
+  };
+  const command = vi.fn();
+  const props = { room: makeRoom([null]), workspace: { current: null }, pending: false, onUnavailable: vi.fn(),
+    onCommand: command };
+  const initial = render(<><input aria-label="Story" /><PokerRoom3D {...props} /></>);
+  await screen.findByText(/Drag to rotate/);
+  expect(screen.queryByText('Note')).toBeNull();
+  expect(screen.queryByText('Refrigerator')).toBeNull();
+  type(screen.getByLabelText('Story'));
+  expect(loadFridgeAccess()).toBe(false);
+  initial.rerender(<><input aria-label="Story" /><PokerRoom3D {...props} room={{ ...props.room, cabinetOpen: true }} /></>);
+  expect(screen.getByText('Left pillow')).toBeInTheDocument();
+  expect(screen.getByText('Right pillow')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Note'));
+  const note = screen.getByRole('dialog', { name: 'Personal invitation' });
+  type(note);
+  expect(loadFridgeAccess()).toBe(false);
+  fireEvent.click(screen.getByLabelText('Back to table'));
+  type(document.body);
+  expect(loadFridgeAccess()).toBe(true);
+  initial.unmount();
+  render(<PokerRoom3D {...props} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Refrigerator' }));
+  expect(screen.getByRole('dialog', { name: 'Refrigerator' })).toBeVisible();
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('accepts the code without opening the second couch or discovering a note first', async () => {
+  const onCommand = vi.fn();
+  render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
+    onCommand={onCommand} room={makeRoom([null])} />);
+  await screen.findByText(/Drag to rotate/);
+  for (const key of '1337') fireEvent.keyDown(document.body, { key });
+  expect(loadFridgeAccess()).toBe(true);
+  expect(onCommand).not.toHaveBeenCalled();
+});
+
 it('lets the only player in a 3D room enter the Konami Code', async () => {
   const onCommand = vi.fn();
   render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
@@ -46,6 +193,50 @@ it('lets the only player in a 3D room enter the Konami Code', async () => {
   }
 
   expect(onCommand).toHaveBeenCalledExactlyOnceWith('avatar-flames');
+});
+
+it('keeps the deck separate from arcade input and restores a paused board after zooming out', async () => {
+  const onCommand = vi.fn();
+  const props = { workspace: { current: null }, pending: false, onUnavailable: vi.fn(), onCommand };
+  const room = { ...makeRoom([null, null]), revealed: false };
+  const view = render(<PokerRoom3D {...props} room={room} />);
+  await screen.findByText(/Drag to rotate/);
+  const { focusArcade } = createScene.mock.results.at(-1)!.value;
+  const deck = screen.getByRole('group', { name: '3D table controls' });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('Table controls');
+  click('Brass Blocks');
+  expect(focusArcade).toHaveBeenLastCalledWith('blocks');
+  expect(deck).not.toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Start game' }));
+  click('Drop');
+  click('Zoom out to table');
+  expect(focusArcade).toHaveBeenLastCalledWith(null);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(deck).toBeVisible();
+  const game = { id: 2, revision: 3, xId: 1, oId: 2, board: 'X...O....', turn: 'X' as const, result: null, rematchIds: [] };
+  view.rerender(<PokerRoom3D {...props} room={{ ...room, version: 2, ticTacToe: { revision: 3, games: [game] } }} />);
+  click('Return to tic-tac-toe');
+  expect(screen.getByRole('button', { name: 'Center, O' })).toBeDisabled();
+  click('Zoom out to table');
+  click('Table controls');
+  click('Brass Blocks');
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeVisible();
+  expect(onCommand).not.toHaveBeenCalled();
+});
+
+it('preserves keyboard access without spelling out gestures or their effects', async () => {
+  const onCommand = vi.fn();
+  render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
+    onCommand={onCommand} room={makeRoom([null])} />);
+  const objects = within(await screen.findByRole('group', { name: 'Room objects' }));
+  expect(objects.queryByText(/knock|celebrate|touch|lever|secret/i)).toBeNull();
+  fireEvent.click(objects.getByRole('button', { name: 'Scoreboard' }));
+  expect(onCommand).toHaveBeenCalledExactlyOnceWith('confetti');
+  fireEvent.click(objects.getByRole('button', { name: 'Window' }));
+  expect(onCommand).toHaveBeenLastCalledWith('window-cleaner');
+  fireEvent.click(objects.getByRole('button', { name: 'Card Games book' }));
+  expect(onCommand).toHaveBeenLastCalledWith('backstage');
 });
 
 it('shows the dealer’s grouped estimates only between reveal and the next round', async () => {

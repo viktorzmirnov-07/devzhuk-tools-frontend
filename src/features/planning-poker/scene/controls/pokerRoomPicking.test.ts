@@ -19,7 +19,7 @@ it('picks the visible lever book and respects walls and objects in front of the 
   blocker.position.z = 1;
   scene.add(blocker);
   scene.updateMatrixWorld();
-  const lever = { mesh: book, title: 'secret lever', activate: vi.fn() };
+  const lever = { mesh: book, activate: vi.fn() };
   const pick = createPropPicker(scene, camera, [lever]);
   const at = (x: number) => {
     const projected = new Vector3(x, 0, .06).project(camera);
@@ -39,8 +39,8 @@ it('picks the visible lever book and respects walls and objects in front of the 
 it('pulls the lever once per tap and rejects drags, pinches, cancellation and other targets', () => {
   const canvas = document.createElement('canvas');
   const open = vi.fn();
-  const lever = { title: 'secret lever', mesh: new Mesh(), activate: open };
-  const windowPane = { title: 'Window', mesh: lever.mesh, doubleTap: true, activate: vi.fn() };
+  const lever = { mesh: new Mesh(), activate: open };
+  const windowPane = { mesh: lever.mesh, doubleTap: true, activate: vi.fn() };
   const dispose = bindPropPointer(canvas, x => x < 30 ? lever : x < 42 ? windowPane : null);
   const pointer = (type: string, x: number, id = 1, button = 0) =>
     canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: 0, button }));
@@ -68,4 +68,25 @@ it('pulls the lever once per tap and rejects drags, pinches, cancellation and ot
   dispose();
   pointer('pointerdown', 20); pointer('pointerup', 20);
   expect(open).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the normal cursor and skips hit tests on hover while double clicks still work', () => {
+  const canvas = document.createElement('canvas');
+  canvas.style.cursor = 'grab';
+  const prop = { mesh: new Mesh(), doubleTap: true, activate: vi.fn() };
+  const pick = vi.fn(() => prop);
+  const dispose = bindPropPointer(canvas, pick);
+  const pointer = (type: string, pointerType = 'mouse') => canvas.dispatchEvent(
+    new PointerEvent(type, { pointerId: 1, pointerType, clientX: 100, button: 0 }));
+  for (const device of ['mouse', 'pen', 'touch']) pointer('pointermove', device);
+  expect(pick).not.toHaveBeenCalled();
+  pointer('pointerdown'); pointer('pointerup');
+  expect(prop.activate).not.toHaveBeenCalled();
+  pointer('pointermove');
+  pointer('pointerdown'); pointer('pointerup');
+  expect(prop.activate).toHaveBeenCalledOnce();
+  expect(pick).toHaveBeenCalledTimes(4);
+  expect(canvas).not.toHaveAttribute('title');
+  expect(canvas.style.cursor).toBe('grab');
+  dispose();
 });

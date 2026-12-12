@@ -1,6 +1,6 @@
 import {
-  ACESFilmicToneMapping, Color, DirectionalLight, HemisphereLight, MathUtils, PCFShadowMap,
-  Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, Color, HemisphereLight, MathUtils, Mesh, MeshStandardMaterial, PCFShadowMap,
+  PerspectiveCamera, PlaneGeometry, PMREMGenerator, PointLight, Scene, SpotLight, Vector3, WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -14,6 +14,7 @@ import { cardLength, cardWidth } from './props/pokerPlayingPieces';
 import { releaseMeshes } from './materials/pokerMaterials';
 import { pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
 import { createPokerAvatarFlames } from './effects/pokerAvatarFlames';
+import { followPokerDaylight, skyTint } from './controls/pokerDaylight';
 
 type Seat = 0 | 1;
 const sipDuration = 1800;
@@ -42,9 +43,9 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1;
   const scene = new Scene();
-  scene.background = new Color('#ab997f');
+  scene.background = new Color('#1c2537');
   const camera = new PerspectiveCamera(32, 1, .08, 36);
   const focus = new Vector3(0, 1.00, -tableHalfDepth);
   let yaw = 0, elevation = .18, distance = 3.45;
@@ -81,23 +82,25 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
       pmrem.dispose();
     }
     scene.environment = reflection.texture;
-    scene.environmentIntensity = .31;
+    scene.environmentIntensity = .12;
     cleanup.push(() => reflection.dispose());
-    scene.add(new HemisphereLight('#f5e9dc', '#bb9d82', 1.25));
-    const key = new DirectionalLight('#ffdcac', 2.3);
-    key.position.set(-3, 6, 4);
-    key.target.position.set(0, 1, 0);
+    const fill = new HemisphereLight('#afc5ed', '#ae8275', .75);
+    scene.add(fill);
+    // A broad pendant pool falls off before the shelves, leaving the players in focus.
+    const key = new SpotLight('#ffcf95', 25, 4.5, .54, .82);
+    key.position.set(-.86, 2.70, .87);
+    key.target.position.set(.03, .91, -.51);
     key.castShadow = true;
     key.shadow.mapSize.set(512, 512);
-    Object.assign(key.shadow.camera, { left: -3.1, right: 3.1, top: 3.1, bottom: -3.1, near: .2, far: 15 });
-    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.radius = 2;
     key.shadow.bias = -.0003;
     key.shadow.normalBias = .013;
-    key.shadow.intensity = .63;
+    key.shadow.intensity = .78;
     scene.add(key, key.target);
     cleanup.push(() => key.shadow.dispose());
-    const windowLight = new DirectionalLight('#b9d9f7', 1.4);
-    windowLight.position.set(2.8, 3, -2.9);
+    const windowLight = new PointLight('#83baff', 32, 6);
+    // Place the diffuse fill just inside the glazing, clear of the plaster.
+    windowLight.position.set(1.7, 2.55, -3.01);
     scene.add(windowLight);
     cleanup.push(() => releaseMeshes(scene));
     const invalidate = () => {
@@ -107,6 +110,14 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
     const furniture = makePokerFurniture(scene, invalidate);
     const lounge = buildPokerLounge(scene, invalidate, 'twoSeats');
     cleanup.push(lounge.dispose);
+    cleanup.push(followPokerDaylight(sky => {
+      lounge.setDaylight(sky.daylight, sky.dusk, sky.azimuth);
+      windowLight.color.copy(skyTint(0x83baff, 0xffefcf, 0xffad6e, sky));
+      windowLight.intensity = 14 + 10 * sky.daylight;
+      fill.intensity = .72 + .35 * sky.daylight;
+      key.intensity = 25 - 4 * sky.daylight;
+      invalidate();
+    }));
     const cardPaper = new PlaneGeometry(cardWidth, cardLength).rotateX(-Math.PI / 2);
     const cardPrint = new MeshStandardMaterial({ map: furniture.cardBack, roughness: .85 });
     const avatars = [defaultPreviewAppearance, guestPreviewAppearance].map((appearance, index) => {
@@ -194,6 +205,7 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
         if (qualityLevel === 0 || progress === 1) renderer.shadowMap.needsUpdate = true;
         if (progress === 1) sips[seat] = null;
       }
+      lounge.updateExterior(camera);
       renderer.render(scene, camera);
       if (sips[0] !== null || sips[1] !== null || (flamesVisible && !reduceMotion.matches)) invalidate();
       else {

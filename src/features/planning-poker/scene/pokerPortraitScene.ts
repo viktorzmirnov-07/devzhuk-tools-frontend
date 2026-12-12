@@ -2,8 +2,8 @@ import { ACESFilmicToneMapping, DirectionalLight, HemisphereLight, OrthographicC
 import { createPreviewAvatar, loadPreviewAvatarModels, releasePreviewAvatarModels } from './avatars/pokerPreviewAvatar';
 import { samePokerAppearance, type PreviewAppearance } from '../model/pokerPreviewAppearance';
 
-/** A still fitting-room portrait. Redraw only when the look or the viewport changes. */
-export const createWardrobePortrait = async (host: HTMLElement, onLoss: () => void) => {
+/** A fitting-room portrait. Draw on demand so the editor never runs a second animation loop. */
+export const createWardrobePortrait = async (host: HTMLElement, onLoss: () => void, onRestore: () => void) => {
   await loadPreviewAvatarModels();
   const releaseModels = () => window.setTimeout(releasePreviewAvatarModels, 0);
   let renderer: WebGLRenderer;
@@ -30,6 +30,8 @@ export const createWardrobePortrait = async (host: HTMLElement, onLoss: () => vo
   let avatar: ReturnType<typeof createPreviewAvatar> | undefined;
   let lastLook: PreviewAppearance | undefined;
   let closeUp = false;
+  const initialAngle = .26;
+  let angle = initialAngle;
   let drawnWidth = 0, drawnHeight = 0;
 
   const draw = () => {
@@ -40,16 +42,18 @@ export const createWardrobePortrait = async (host: HTMLElement, onLoss: () => vo
       drawnWidth = width; drawnHeight = height;
     }
     const aspect = width / height;
-    const halfHeight = closeUp ? .228 : Math.max(.37, .31 / aspect);
+    const tallHat = lastLook?.hat === 'pom-beanie';
+    const halfHeight = closeUp ? Math.max(tallHat ? .29 : .242, .235 / aspect) : Math.max(.395, .315 / aspect);
     camera.left = -halfHeight * aspect;
     camera.right = halfHeight * aspect;
     camera.top = halfHeight;
     camera.bottom = -halfHeight;
     camera.updateProjectionMatrix();
     const focus = avatar.getEye();
-    focus.y -= closeUp ? .017 : .148;
-    focus.z -= .07;
-    camera.position.set(focus.x + .62, focus.y + .14, focus.z + 2.3);
+    focus.y -= closeUp ? 0 : .145;
+    if (tallHat) focus.y += .035;
+    focus.z -= .112;
+    camera.position.set(focus.x + Math.sin(angle) * 2.4, focus.y + .14, focus.z + Math.cos(angle) * 2.4);
     camera.lookAt(focus);
     renderer.render(scene, camera);
   };
@@ -57,10 +61,29 @@ export const createWardrobePortrait = async (host: HTMLElement, onLoss: () => vo
   const resize = new ResizeObserver(() => {
     if (host.clientWidth !== drawnWidth || host.clientHeight !== drawnHeight) draw();
   });
+  let frame = 0;
+  const rotate = (delta: number) => {
+    angle = delta ? angle + delta : initialAngle;
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+  };
+  const canvas = renderer.domElement;
+  let lastX = 0;
+  canvas.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    lastX = event.clientX;
+    canvas.setPointerCapture(event.pointerId);
+  };
+  canvas.onpointermove = event => {
+    if (!event.isPrimary || !canvas.hasPointerCapture(event.pointerId) || !drawnWidth || event.clientX === lastX) return;
+    rotate((lastX - event.clientX) * Math.PI / drawnWidth);
+    lastX = event.clientX;
+  };
+  const restore = () => { draw(); onRestore(); };
   resize.observe(host);
   renderer.domElement.addEventListener('webglcontextlost', onLoss);
-  renderer.domElement.addEventListener('webglcontextrestored', draw);
+  renderer.domElement.addEventListener('webglcontextrestored', restore);
   return {
+    rotate,
     update(look: PreviewAppearance, face: boolean) {
       const lookChanged = !samePokerAppearance(lastLook, look);
       if (!lookChanged && face === closeUp) return;
@@ -75,9 +98,11 @@ export const createWardrobePortrait = async (host: HTMLElement, onLoss: () => vo
       draw();
     },
     dispose() {
+      cancelAnimationFrame(frame);
+      canvas.onpointerdown = canvas.onpointermove = null;
       resize.disconnect();
       renderer.domElement.removeEventListener('webglcontextlost', onLoss);
-      renderer.domElement.removeEventListener('webglcontextrestored', draw);
+      renderer.domElement.removeEventListener('webglcontextrestored', restore);
       avatar?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

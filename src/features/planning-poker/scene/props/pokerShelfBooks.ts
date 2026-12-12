@@ -12,7 +12,7 @@ const binding = (secret: boolean) => {
   canvas.width = canvas.height = 1024;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Unable to paint the library books.');
-  const title = secret ? 'secret lever' : 'Claude for dummies';
+  const title = secret ? 'Card Games' : 'Claude for dummies';
   const cover = secret ? '#263e3e' : '#f4cc48', ink = secret ? '#ffedbb' : '#172326';
   ctx.fillStyle = cover; ctx.fillRect(0, 0, 1024, 1024);
   ctx.fillStyle = secret ? '#fbdec614' : '#68452916';
@@ -23,14 +23,10 @@ const binding = (secret: boolean) => {
     ctx.strokeRect(15, 16, 418, 608); ctx.strokeRect(527, 16, 418, 608);
     ctx.lineWidth = 2; ctx.strokeRect(24, 25, 400, 590);
     ctx.fillStyle = ink; ctx.font = 'bold 111px Georgia, serif';
-    ctx.fillText('secret', 224, 183, 359);
-    ctx.fillText('lever', 224, 289, 351);
-    // A brass linkage stamped into the cloth binding.
-    ctx.lineCap = 'round'; ctx.lineWidth = 17; ctx.strokeStyle = '#c69854';
-    ctx.beginPath(); ctx.moveTo(142, 487); ctx.lineTo(163, 461); ctx.lineTo(283, 378); ctx.stroke();
-    ctx.fillStyle = '#e5c588'; ctx.beginPath(); ctx.arc(286, 375, 21, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(159, 465, 30, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = cover; ctx.beginPath(); ctx.arc(159, 465, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillText('Card', 224, 183, 359);
+    ctx.fillText('Games', 224, 289, 351);
+    ctx.fillStyle = '#e5c588'; ctx.font = '165px Georgia, serif';
+    ctx.fillText('♠', 224, 471);
     ctx.fillStyle = '#bd9860'; ctx.fillRect(98, 533, 252, 4); ctx.fillRect(190, 547, 68, 3);
   } else {
     ctx.fillStyle = '#172326'; ctx.fillRect(0, 266, 448, 374);
@@ -83,7 +79,7 @@ const hardcover = (secret: boolean) => {
   for (const piece of pieces) piece.dispose();
   const texture = binding(secret);
   const mesh = new Mesh(geometry, new MeshStandardMaterial({ map: texture, roughness: .81 }));
-  mesh.name = secret ? 'secret lever' : 'Claude for dummies';
+  mesh.name = secret ? 'Card Games' : 'Claude for dummies';
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 };

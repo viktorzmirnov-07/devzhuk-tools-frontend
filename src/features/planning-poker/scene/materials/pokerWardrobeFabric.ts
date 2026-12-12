@@ -36,7 +36,7 @@ export const releaseWardrobeFabric = () => {
 };
 
 export const applyWardrobeFabric = (material: MeshStandardMaterial | undefined, cut: Cut) => {
-  const swatch = swatches.get(cut);
+  const swatch = swatches.get(cut === 'henley' ? 'polo' : cut === 'turtleneck' ? 'cardigan' : cut);
   if (!material || !swatch) return;
   if (!material.map) material.needsUpdate = true;
   material.map = swatch.map;

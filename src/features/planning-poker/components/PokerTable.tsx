@@ -1,10 +1,10 @@
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Button, IconButton, Stack, TextField } from '@mui/material';
-import ExpandMore from '@mui/icons-material/ExpandMore';
+import { Alert, Button, Dialog, IconButton, Stack, TextField } from '@mui/material';
 import PersonOutline from '@mui/icons-material/PersonOutlined';
 import Close from '@mui/icons-material/Close';
 import { useEffect, useRef, useState } from 'react';
 import type { RoomState, TableAction } from '../api/pokerApi';
 import type { WorldCommand } from './PokerRoom3D';
+import type { PlayTicTacToe } from '../model/pokerArcade';
 import { estimateLabel } from '../model/pokerDecks';
 import { getDealerResults } from '../model/pokerRoundResults';
 import { avatarFlamesAge, pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
@@ -53,6 +53,7 @@ interface PokerTableProps {
   error: string;
   onLeave: () => void;
   onChangeAppearance: (appearance: PreviewAppearance) => Promise<void>;
+  onPlayTicTacToe?: PlayTicTacToe;
   onAction: (action: TableAction, details?: object) => void;
 }
 
@@ -74,7 +75,7 @@ const StoryEditor = ({ story, pending, onSave }: {
   );
 };
 
-const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onChangeAppearance }: PokerTableProps) => {
+const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onChangeAppearance, onPlayTicTacToe }: PokerTableProps) => {
   const [copyStatus, setCopyStatus] = useState('');
   const [show3D, setShow3D] = useState(prefers3D);
   const [panel, setPanel] = useState<'room' | 'story' | 'players' | null>(null);
@@ -185,6 +186,7 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
       if (panel) closePanel();
       onAction('backstage', { open: !room.backstageOpen });
     }
+    else if (action === 'cabinet') onAction('cabinet', { open: vote === 'open' });
     else if (action === 'lights') onAction('lights', { off: !room.lightsOff });
     else onAction(action);
   };
@@ -307,7 +309,7 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
 
   const controlsPanel = panel && (
     <section className="poker-inline-panel" id="poker-room-panel" aria-labelledby="poker-panel-title"
-      onKeyDown={event => { if (event.key === 'Escape') closePanel(); }}>
+      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closePanel(); } }}>
       <div className="poker-inline-panel-heading">
         <h3 id="poker-panel-title">{panel === 'players' ? 'Players' : panel === 'story' ? 'Current story' : 'Room settings'}</h3>
         <IconButton autoFocus onClick={closePanel} aria-label="Close table panel"><Close fontSize="small" /></IconButton>
@@ -318,14 +320,6 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
         <p>{room.gameName} · Round {room.round}</p>
         <p className="room-code">Room code <strong>{room.code}</strong></p>
         <div className="room-actions">{roomActions}</div>
-        <Accordion disableGutters variant="outlined" className="poker-bookshelf">
-          <AccordionSummary expandIcon={<ExpandMore />}>Bookshelf</AccordionSummary>
-          <AccordionDetails>
-          <span>Claude for dummies</span>
-          <Button type="button" variant="outlined" disabled={pending || reconnecting}
-            aria-pressed={!!room.backstageOpen} onClick={() => worldCommand('backstage')}>secret lever</Button>
-        </AccordionDetails>
-        </Accordion>
       </>}
     </section>
   );
@@ -349,27 +343,33 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
       <div className="room-actions">{viewActions}{!show3D && roomActions}</div>
     </div>
   );
+  const editor = editingCharacter && (
+    <section className="poker-character-editor" id="poker-character-editor" aria-labelledby="poker-character-title"
+      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeCharacter(); } }}>
+      <header>
+        <h2 id="poker-character-title">Your character</h2>
+        <span role="status">{draftAppearance ? 'Sharing changes…' : 'Visible to the room'}</span>
+        <Button variant="outlined" type="button" autoFocus aria-label="Close character editor" onClick={closeCharacter}>Done</Button>
+      </header>
+      {appearanceError && <Alert severity="error">{appearanceError}</Alert>}
+      <PokerAppearanceFields appearance={draftAppearance ?? myAppearance} onChange={changeLook} />
+    </section>
+  );
   return (
     <main ref={workspace} className={show3D ? 'workspace immersive-workspace' : 'workspace'}>
       {!show3D && heading}
       <div className="room-feedback">
         <span role="status">{reconnecting ? 'Reconnecting to the poker server…' : copyStatus}</span>
         {error && <Alert severity="error">{error}</Alert>}
-        {appearanceError && <Alert severity="error">{appearanceError}</Alert>}
+        {!editingCharacter && appearanceError && <Alert severity="error">{appearanceError}</Alert>}
       </div>
-      {editingCharacter && (
-        <section className="poker-character-editor" id="poker-character-editor" aria-labelledby="poker-character-title"
-          onKeyDown={event => { if (event.key === 'Escape') closeCharacter(); }}>
-          <header>
-            <h2 id="poker-character-title">Your character</h2>
-            <span role="status">{draftAppearance ? 'Sharing changes…' : 'Visible to the room'}</span>
-            <Button variant="outlined" type="button" autoFocus aria-label="Close character editor" onClick={closeCharacter}>Done</Button>
-          </header>
-          <PokerAppearanceFields appearance={draftAppearance ?? myAppearance} onChange={changeLook} />
-        </section>
-      )}
+      {editingCharacter && show3D ? <Dialog open fullWidth maxWidth="md" container={workspace.current}
+        aria-labelledby="poker-character-title" onClose={closeCharacter}
+        slotProps={{ paper: { sx: { m: 1.5, width: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)' } } }}>
+        {editor}
+      </Dialog> : editor}
       {show3D ? <PokerScene workspace={workspace} room={displayedRoom} outlierCards={results?.outlierCards} pending={pending || reconnecting} onCommand={worldCommand}
-        activePanel={panel} controlsPanel={controlsPanel} viewActions={viewActions}
+        activePanel={panel} controlsPanel={controlsPanel} viewActions={viewActions} onPlayTicTacToe={onPlayTicTacToe}
         fallback={<>{heading}{standardTable}</>} /> : standardTable}
     </main>
   );

@@ -1,1 +1,3 @@
-export type WorldCommand = 'vote' | 'reveal' | 'next' | 'toss' | 'room' | 'story' | 'players' | 'backstage' | 'lights' | 'window-cleaner' | 'avatar-flames';
+import type { TableAction } from '../api/pokerApi';
+
+export type WorldCommand = Exclude<TableAction, 'host'> | 'room' | 'players';

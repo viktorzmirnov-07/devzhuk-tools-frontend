@@ -1,135 +1,88 @@
-import {
-  BoxGeometry, CanvasTexture, Color, CylinderGeometry, Float32BufferAttribute, Group, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector3,
-  type BufferGeometry, type Camera,
-} from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { dealerZ, floorHeight } from '../environment/pokerFurniture';
+import { CanvasTexture, Mesh, MeshBasicMaterial, SRGBColorSpace } from 'three';
 import { getDealerResults, type DealerResults } from '../../model/pokerRoundResults';
 import type { RoomState } from '../../api/pokerApi';
+import { createScoreboardCase } from './pokerScoreboardCase';
 
-export const scoreboardZ = dealerZ - .40;
-export const scoreboardTop = floorHeight + 2.61;
-export const scoreboardWidth = 1.36;
-const height = .53, lowerWidth = 1.24;
+export { scoreboardTop, scoreboardWidth, scoreboardZ } from './pokerScoreboardCase';
+
 const pageSize = 3, pageDuration = 4400;
+const gold = '#ffdb91', cream = '#fff4da', mint = '#a6e3c9';
 
 export const makePokerScoreboard = (ceilingY: number) => {
-  const board = new Group();
-  board.name = 'Overhead scoreboard';
-  board.position.set(0, scoreboardTop - height / 2, scoreboardZ);
-  const halfSize = scoreboardWidth / 2, lowerHalf = lowerWidth / 2;
-  const halfHeight = height / 2;
-  const metal = new MeshStandardMaterial({ vertexColors: true, metalness: .45, roughness: .44 });
-  const caseParts: BufferGeometry[] = [];
-  const stock = (geometry: BufferGeometry, tint: string, x: number, y: number, z: number) => {
-    const piece = geometry.index ? geometry.toNonIndexed() : geometry;
-    if (piece !== geometry) geometry.dispose();
-    piece.translate(x, y, z);
-    const color = new Color(tint);
-    const rgb = new Float32Array(piece.getAttribute('position').count * 3);
-    for (let i = 0; i < rgb.length; i += 3) color.toArray(rgb, i);
-    piece.setAttribute('color', new Float32BufferAttribute(rgb, 3));
-    caseParts.push(piece);
-  };
-  stock(new CylinderGeometry(halfSize * Math.SQRT2, lowerHalf * Math.SQRT2, height, 4, 1, false, Math.PI / 4),
-    '#253433', 0, 0, 0);
-  for (const [edge, y] of [[scoreboardWidth, halfHeight], [lowerWidth, -halfHeight]]) {
-    stock(new BoxGeometry(edge + .025, .026, edge + .025), '#53605d', 0, y, 0);
-    stock(new BoxGeometry(edge + .027, .009, edge + .027), '#c9a574', 0, y + .011, 0);
-  }
-  stock(new BoxGeometry(scoreboardWidth - .012, .008, scoreboardWidth - .012), '#303c3a', 0, halfHeight + .017, 0);
-  for (const sign of [-1, 1]) {
-    for (let slot = 0; slot < 5; slot++)
-      stock(new BoxGeometry(.76, .004, .012), '#1b2525', 0, halfHeight + .022, sign * (.40 + .039 * slot));
-  }
-  // Four slim steel drops leave the display on the roof unobstructed in overhead views.
-  const anchorY = ceilingY - board.position.y;
-  const rodLength = anchorY - halfHeight;
-  const casePartCount = caseParts.length;
-  for (const x of [-.52, .52]) for (const z of [-.52, .52]) {
-    stock(new CylinderGeometry(.047, .047, .025, 12), '#535c59', x, anchorY - .0125, z);
-    stock(new CylinderGeometry(.012, .012, rodLength, 10), '#8e9892', x, halfHeight + rodLength / 2, z);
-    stock(new CylinderGeometry(.029, .032, .04, 10), '#465553', x, halfHeight + .03, z);
-  }
-  for (const z of [-.52, .52])
-    stock(new BoxGeometry(1.16, .024, .074), '#414c4a', 0, anchorY - .019, z);
-  const suspension = new Mesh(mergeGeometries(caseParts.slice(casePartCount))!, metal);
-  const casing = new Mesh(mergeGeometries(caseParts.slice(0, casePartCount))!, metal);
-  for (const piece of caseParts) piece.dispose();
-  board.add(casing, suspension);
-
+  const housing = createScoreboardCase(ceilingY);
   const canvas = document.createElement('canvas');
-  canvas.width = 1024; canvas.height = 426;
+  canvas.width = 1024; canvas.height = 340;
   const ctx = canvas.getContext('2d')!;
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 8;
   const display = new MeshBasicMaterial({ map: texture, toneMapped: false });
-  const sideParts: BufferGeometry[] = [];
-  const lean = Math.atan2(halfSize - lowerHalf, height);
-  for (let i = 0; i < 4; i++) {
-    const side = new PlaneGeometry(lowerWidth - .026, height / Math.cos(lean) - .030);
-    side.rotateX(lean).translate(0, 0, (halfSize + lowerHalf) / 2 + .003).rotateY(i * Math.PI / 2);
-    sideParts.push(side);
-  }
-  const sides = new Mesh(mergeGeometries(sideParts)!, display);
-  for (const side of sideParts) side.dispose();
+  const sides = new Mesh(housing.screens, display);
   sides.name = 'Four scoreboard screens';
-  const overheadFace = new PlaneGeometry(lowerWidth - .06, .61);
-  const roof = new Mesh(overheadFace, display), underside = new Mesh(overheadFace, display);
-  roof.name = 'Scoreboard roof display';
-  underside.name = 'Scoreboard underside display';
-  roof.position.y = halfHeight + .024;
-  underside.position.y = -halfHeight - .016;
-  roof.rotation.set(-Math.PI / 2, 0, 0, 'YXZ');
-  underside.rotation.set(Math.PI / 2, 0, 0, 'YXZ');
-  board.add(sides, roof, underside);
+  housing.board.add(sides);
 
-  const warm = '#ffdc8c', white = '#f5faf3', mint = '#aad9c7';
   let last = '', page = 0, since = 0, round = 0, voted = 0, players = 0;
   let result: DealerResults | null = null;
-  const cameraUp = new Vector3();
-  const text = (value: string, x: number, y: number, size: number, color: string,
-    align: CanvasTextAlign, maxWidth: number, weight = 700) => {
-    ctx.textAlign = align;
+  const text = (value: string, x: number, y: number, size: number, color: string, maxWidth: number) => {
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
-    ctx.font = weight + ' ' + size + 'px system-ui, sans-serif';
+    ctx.font = 'bold ' + size + 'px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(value, x, y, maxWidth);
   };
+  const enamel = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  enamel.addColorStop(0, '#193f37');
+  enamel.addColorStop(.58, '#0f2c27');
+  enamel.addColorStop(1, '#081c19');
+
   const paint = () => {
-    ctx.fillStyle = '#112322';
+    ctx.fillStyle = enamel;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#274440';
-    ctx.fillRect(0, 0, canvas.width, 80);
-    text('ROUND ' + String(round).padStart(2, '0'), 24, 42, 48, white, 'left', 375);
-    const pages = result ? Math.ceil(result.groups.length / pageSize) : 0;
-    text(pages > 1 ? 'VOTES  ' + (page + 1) + '/' + pages : result ? 'RESULTS' : 'VOTING',
-      998, 42, 48, mint, 'right', 480);
+    ctx.strokeStyle = '#b99155'; ctx.lineWidth = 5;
+    ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+    ctx.fillStyle = '#0a211f';
+    ctx.fillRect(8, 8, 306, 324);
+    ctx.fillStyle = '#b99155';
+    ctx.fillRect(313, 35, 3, 270);
+    ctx.save(); ctx.translate(314, 170); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = gold; ctx.fillRect(-10, -10, 20, 20); ctx.restore();
+
     if (!result) {
-      text(voted + ' / ' + players, 512, 241, 229, warm, 'center', 930, 750);
-      text('VOTED', 512, 376, 60, white, 'center', 900);
-    } else if (!result.groups.length) {
-      text('No votes', 512, 248, 140, white, 'center', 940);
+      text('ROUND', 160, 74, 51, gold, 246);
+      text(String(round).padStart(2, '0'), 160, 205, 156, cream, 250);
+      text('VOTED', 665, 59, 52, mint, 554);
+      text(voted + ' / ' + players, 665, 178, 176, gold, 605);
+      // A brass segment fills for each player, without identifying votes.
+      const stride = 598 / Math.max(1, players);
+      for (let i = 0; i < players; i++) {
+        ctx.fillStyle = i < voted ? gold : '#36564c';
+        ctx.fillRect(366 + i * stride + 3, 286, stride - 6, 15);
+      }
     } else {
-      ctx.fillStyle = '#41605a';
-      ctx.fillRect(465, 99, 3, 306);
-      text('ESTIMATE', 232, 129, 53, mint, 'center', 423);
-      text(result.estimateCard ?? '—', 232, 276, 217, warm, 'center', 417, 750);
-      const visible = result.groups.slice(page * pageSize, (page + 1) * pageSize);
-      const rowHeight = Math.min(137, 312 / visible.length);
-      const fontSize = Math.min(109, rowHeight * .83);
-      visible.forEach(({ card, count }, index) => {
-        const y = 251 + (index - (visible.length - 1) / 2) * rowHeight;
-        text(card, 502, y, fontSize, white, 'left', 286);
-        text('×' + count, 995, y, fontSize * .85, mint, 'right', 184);
-      });
+      text('ESTIMATE', 160, 74, 47, mint, 250);
+      text(result.estimateCard ?? '—', 160, 205, 156, gold, 250);
+      if (!result.groups.length) {
+        text('No votes', 665, 170, 105, cream, 570);
+      } else {
+        const pages = Math.ceil(result.groups.length / pageSize);
+        const visible = result.groups.slice(page * pageSize, (page + 1) * pageSize);
+        const step = Math.min(290, 618 / visible.length);
+        visible.forEach(({ card, count }, index) => {
+          const x = 665 + (index - (visible.length - 1) / 2) * step;
+          text(card, x, 114, 125, cream, step - 12);
+          text('×' + count, x, 237, 78, mint, step - 12);
+        });
+        if (pages > 1) for (let i = 0; i < pages; i++) {
+          ctx.fillStyle = page === i ? gold : '#41635b';
+          ctx.fillRect(640 + (i - (pages - 1) / 2) * 62, 298, 50, 9);
+        }
+      }
     }
     texture.needsUpdate = true;
   };
+
   return {
-    board,
+    board: housing.board, screens: [sides], setLamp: housing.setLamp,
     update(room: RoomState, next = getDealerResults(room)) {
       const votes = room.players.filter(p => p.hasVoted).length;
       const key = JSON.stringify([room.round, votes, room.players.length, next?.estimateCard,
@@ -140,14 +93,8 @@ export const makePokerScoreboard = (ceilingY: number) => {
       since = performance.now(); page = 0;
       paint();
     },
-    faceCamera(camera: Camera, now: number, ceilingVisible: boolean) {
-      // The vertical displays stay fixed. Only the two horizontal inserts orient their lettering.
-      cameraUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-      // Cut away the mount with the ceiling when orbiting high enough to read the roof.
-      suspension.visible = ceilingVisible || cameraUp.y > .79;
-      const quarter = Math.PI / 2;
-      roof.rotation.y = Math.round(Math.atan2(-cameraUp.x, -cameraUp.z) / quarter) * quarter;
-      underside.rotation.y = roof.rotation.y + Math.PI;
+    tick(now: number, ceilingVisible: boolean) {
+      housing.suspension.visible = ceilingVisible;
       const pages = Math.ceil((result?.groups.length ?? 0) / pageSize);
       if (pages <= 1) return Infinity;
       const elapsed = Math.max(0, now - since);
@@ -156,9 +103,9 @@ export const makePokerScoreboard = (ceilingY: number) => {
       return pageDuration - elapsed % pageDuration;
     },
     dispose() {
-      board.removeFromParent();
-      casing.geometry.dispose(); suspension.geometry.dispose(); sides.geometry.dispose(); overheadFace.dispose();
-      metal.dispose(); display.dispose(); texture.dispose();
+      housing.dispose();
+      display.dispose();
+      texture.dispose();
     },
   };
 };

@@ -3,7 +3,6 @@ import type { Camera, Intersection, Object3D, Scene } from 'three';
 
 export interface RoomProp {
   mesh: Mesh;
-  title: string;
   doubleTap?: boolean;
   activate(): void;
 }
@@ -53,15 +52,7 @@ export const bindPropPointer = (
   let press: { id: number; x: number; y: number; prop: RoomProp } | undefined;
   let firstTap: { prop: RoomProp; time: number; x: number; y: number; type: string } | undefined;
   const pointers = new Set<number>();
-  let hoverFrame = 0, hoverX = 0, hoverY = 0;
-  const clearHover = () => {
-    cancelAnimationFrame(hoverFrame);
-    hoverFrame = 0;
-    canvas.style.removeProperty('cursor');
-    canvas.removeAttribute('title');
-  };
   const onDown = (event: PointerEvent) => {
-    clearHover();
     pointers.add(event.pointerId);
     press = undefined;
     if (pointers.size !== 1 || event.button !== 0) { firstTap = undefined; return; }
@@ -69,24 +60,12 @@ export const bindPropPointer = (
     if (prop) press = { id: event.pointerId, x: event.clientX, y: event.clientY, prop };
     if (firstTap?.prop !== prop) firstTap = undefined;
   };
-  const moved = (event: PointerEvent) => {
-    return press && Math.hypot(press.x - event.clientX, press.y - event.clientY) > 6;
-  };
+  // Hit-test only on press and release. A hover must never reveal an interaction.
   const onMove = (event: PointerEvent) => {
-    if (pointers.size) {
-      if (moved(event)) { press = undefined; firstTap = undefined; }
-      return;
+    if (press?.id === event.pointerId && Math.hypot(press.x - event.clientX, press.y - event.clientY) > 6) {
+      press = undefined;
+      firstTap = undefined;
     }
-    if (event.pointerType === 'touch' || event.buttons) return;
-    hoverX = event.clientX; hoverY = event.clientY;
-    if (!hoverFrame) hoverFrame = requestAnimationFrame(() => {
-      hoverFrame = 0;
-      const prop = pick(hoverX, hoverY);
-      if (prop) {
-        canvas.style.cursor = 'pointer';
-        canvas.title = prop.title;
-      } else clearHover();
-    });
   };
   const onCancel = (event: PointerEvent) => {
     if (!pointers.delete(event.pointerId)) return;
@@ -117,15 +96,12 @@ export const bindPropPointer = (
     press = undefined;
     firstTap = undefined;
     pointers.clear();
-    clearHover();
   };
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onCancel);
   canvas.addEventListener('lostpointercapture', onCancel);
-  canvas.addEventListener('pointerleave', clearHover);
-  canvas.addEventListener('wheel', clearHover);
   window.addEventListener('blur', reset);
   window.addEventListener('pointerup', onOutsideUp);
   return () => {
@@ -135,8 +111,6 @@ export const bindPropPointer = (
     canvas.removeEventListener('pointerup', onUp);
     canvas.removeEventListener('pointercancel', onCancel);
     canvas.removeEventListener('lostpointercapture', onCancel);
-    canvas.removeEventListener('pointerleave', clearHover);
-    canvas.removeEventListener('wheel', clearHover);
     window.removeEventListener('blur', reset);
     window.removeEventListener('pointerup', onOutsideUp);
   };

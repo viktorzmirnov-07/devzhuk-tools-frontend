@@ -1,11 +1,11 @@
 import {
-  BoxGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  BoxGeometry, BufferAttribute, CanvasTexture, CircleGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   Object3D, PlaneGeometry, RepeatWrapping, Shape, ShapeGeometry, SRGBColorSpace, TextureLoader, Vector3,
 } from 'three';
 import type { BufferGeometry, Material, Scene } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mapFurnitureGrain, pokerSurface } from '../materials/pokerMaterials';
+import { makeCushion, mapFurnitureGrain, pokerSurface } from '../materials/pokerMaterials';
 import { cardLength, cardWidth } from '../props/pokerPlayingPieces';
 import walnutUrl from '../../assets/textures/pokerPreviewWalnut.webp';
 
@@ -36,6 +36,38 @@ const rectangle = (x: number, y: number, r: number) => {
   return shape;
 };
 
+// A faded pot oval with stepped wings and a brighter betting line, all printed
+// in one pass. Keep the centre motif the same size as table leaves are added.
+const feltPrint = (halfWidth: number) => {
+  const line = rectangle(halfWidth - .24, tableHalfDepth - .24, .10);
+  line.holes.push(rectangle(halfWidth - .246, tableHalfDepth - .246, .094));
+  const oval = new Shape();
+  oval.absellipse(0, 0, .54, .242, 0, 2 * Math.PI, false, 0);
+  const centre = new Shape();
+  centre.absellipse(0, 0, .534, .236, 0, 2 * Math.PI, true, 0);
+  oval.holes.push(centre);
+  const shapes = [line, oval];
+  for (const sign of [-1, 1]) for (const step of [-1, 0, 1]) {
+    const wing = new Shape();
+    const z = step * .021, length = step === 0 ? .678 : .627;
+    wing.moveTo(sign * .555, z - .005);
+    wing.lineTo(sign * length, z - .003);
+    wing.lineTo(sign * length, z + .003);
+    wing.lineTo(sign * .555, z + .005);
+    shapes.push(wing);
+  }
+  const print = new ShapeGeometry(shapes, 18);
+  const { position } = print.attributes;
+  const tint = new BufferAttribute(new Float32Array(position.count * 3), 3);
+  for (let i = 0; i < position.count; i++) {
+    const inner = Math.abs(position.getX(i)) < .70 && Math.abs(position.getY(i)) < .26;
+    if (inner) tint.setXYZ(i, .38, .52, .45);
+    else tint.setXYZ(i, 1, 1, 1);
+  }
+  print.setAttribute('color', tint);
+  return print.rotateX(-Math.PI / 2);
+};
+
 // Each extra leaf adds a pair of places on each long side. The far centre
 // always belongs to the dealer, opposite the player in the third seat.
 export const tableHalfWidth = (lastOccupiedSlot: number) => {
@@ -63,19 +95,20 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
   woodMap.colorSpace = SRGBColorSpace;
   woodMap.wrapS = woodMap.wrapT = RepeatWrapping;
   woodMap.anisotropy = 8;
-  const walnut = new MeshStandardMaterial({ color: '#fff3da', map: woodMap, roughness: .42, bumpMap: woodMap, bumpScale: .0008 });
-  const brass = new MeshStandardMaterial({ color: '#b49a69', metalness: .62, roughness: .34 });
-  const espresso = new MeshStandardMaterial({ color: '#3d3028', roughness: .62 });
-  const felt = pokerSurface('felt', 0x305f58, 2, ready);
-  const upholstery = pokerSurface('leather', 0x925c43, 2, ready);
-  const seam = new MeshStandardMaterial({ color: '#5c3c30', roughness: .76 });
+  const walnut = new MeshStandardMaterial({ color: '#f3dfc5', map: woodMap, roughness: .36, bumpMap: woodMap, bumpScale: .0023 });
+  const brass = new MeshStandardMaterial({ color: '#dfb36a', metalness: .66, roughness: .33 });
+  const espresso = new MeshStandardMaterial({ color: '#30201a', roughness: .56 });
+  const felt = pokerSurface('felt', 0x1d6245, 2.45, ready);
+  const upholstery = pokerSurface('leather', 0x7d382b, 4.6, ready);
+  const seam = new MeshStandardMaterial({ color: '#48231b', roughness: .64 });
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
   const falloff = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  falloff.addColorStop(0, 'rgba(29,20,16,.55)');
-  falloff.addColorStop(.42, 'rgba(29,20,16,.29)');
-  falloff.addColorStop(1, 'rgba(29,20,16,0)');
+  // Contact should only darken the parquet, even with the pendant lights off.
+  falloff.addColorStop(0, 'rgba(0,0,0,.62)');
+  falloff.addColorStop(.42, 'rgba(0,0,0,.34)');
+  falloff.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = falloff;
   ctx.fillRect(0, 0, 64, 64);
   const contact = new MeshBasicMaterial({ map: new CanvasTexture(canvas), transparent: true, depthWrite: false });
@@ -100,8 +133,10 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
     batches.clear();
   };
   const block = (surface: Material, x: number, y: number, z: number, w: number, h: number, d: number, bevel = .009) => {
-    const shape = new RoundedBoxGeometry(w, h, d, 1, bevel);
-    if (surface === walnut) mapFurnitureGrain(shape, w >= h && w >= d ? 'x' : h >= d ? 'y' : 'z');
+    // Thin trim, pack edges and extension seams cannot resolve a rounded bevel.
+    const shape = bevel <= .003 || Math.min(w, h, d) < .02
+      ? new BoxGeometry(w, h, d).toNonIndexed() : new RoundedBoxGeometry(w, h, d, 1, bevel);
+    if (surface === walnut) mapFurnitureGrain(shape, w >= h && w >= d ? 'x' : h >= d ? 'y' : 'z', x + y + z);
     piece(shape, surface, x, y, z);
   };
   const footShadow = (x: number, z: number, w: number, d: number) => {
@@ -109,8 +144,12 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
   };
   const strut = (surface: Material, a: Vector3, b: Vector3, width: number, depth: number) => {
     const axis = b.clone().sub(a);
-    const shape = new RoundedBoxGeometry(width, axis.length(), depth, 1, .007);
-    if (surface === walnut) mapFurnitureGrain(shape, 'y');
+    // A turned octagonal post has flat joints, so the brass foot meets the walnut
+    // shaft with no rounded gap. The broad faces align with the seat axes.
+    const diameter = 2 * Math.cos(Math.PI / 8);
+    const shape = new CylinderGeometry(1, 1, axis.length(), 8, 1, false, Math.PI / 8)
+      .scale(width / diameter, 1, depth / diameter).toNonIndexed();
+    if (surface === walnut) mapFurnitureGrain(shape, 'y', a.x + a.z);
     const aim = new Object3D();
     aim.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), axis.normalize());
     shape.applyQuaternion(aim.quaternion);
@@ -120,7 +159,7 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
     const profile = rectangle(halfWidth - inset, tableHalfDepth - inset, Math.max(.045, .15 - inset));
     const shape = new ExtrudeGeometry(profile, {
       depth: thickness, bevelEnabled: bevel > 0, bevelSegments: 1,
-      bevelSize: bevel, bevelThickness: bevel, curveSegments: 8, steps: 1,
+      bevelSize: bevel, bevelThickness: bevel, curveSegments: 5, steps: 1,
     });
     shape.rotateX(-Math.PI / 2);
     if (surface === walnut) mapFurnitureGrain(shape, 'x');
@@ -133,7 +172,8 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
   scene.add(table);
   const frame = new Group();
   table.add(frame);
-  const ink = new MeshStandardMaterial({ color: '#869886', roughness: .97, polygonOffset: true, polygonOffsetFactor: -1 });
+  const ink = new MeshStandardMaterial({ color: '#c4b585', map: felt.map, vertexColors: true, roughness: .94,
+    polygonOffset: true, polygonOffsetFactor: -1 });
   let currentWidth = 0;
   const trestle = (x: number) => {
     footShadow(x, 0, .56, 1.14);
@@ -152,6 +192,7 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
     frame.clear();
     // Additional bays extend the playing surface while retaining the rail width, grain and chair scale.
     // Put the supports between adjacent chairs; leave clear recesses at both heads.
+    footShadow(0, 0, (halfWidth + .55) * 2, 2.45);
     const leg = halfWidth - cornerClearance - railPitch / 2;
     const bays = Math.ceil(leg * 2 / (railPitch * 3));
     for (let i = 0; i <= bays; i++) {
@@ -165,13 +206,15 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
     slab(walnut, halfWidth, 0, .747, .042, .005);
     slab(brass, halfWidth, .078, .7485, .004, .001);
     slab(felt, halfWidth, .082, deskHeight, .004, .001);
-    const line = rectangle(halfWidth - .24, tableHalfDepth - .24, .10);
-    line.holes.push(rectangle(halfWidth - .243, tableHalfDepth - .243, .097));
-    piece(new ShapeGeometry(line, 9).rotateX(-Math.PI / 2), ink, 0, deskHeight + .0002, 0);
+    piece(feltPrint(halfWidth), ink, 0, deskHeight + .0002, 0);
     const diamondsPerSide = Math.floor((halfWidth - .20) / railPitch);
-    for (const edge of [-1, 1]) for (let i = -diamondsPerSide; i <= diamondsPerSide; i++) {
-      const marker = new BoxGeometry(.013, .001, .013).toNonIndexed().rotateY(Math.PI / 4);
-      piece(marker, brass, i * railPitch, .7475, edge * (tableHalfDepth - .039));
+    const inlay = (x: number, z: number) => {
+      const marker = new PlaneGeometry(.018, .018).toNonIndexed().rotateX(-Math.PI / 2).rotateY(Math.PI / 4);
+      piece(marker, brass, x, .7478, z);
+    };
+    for (const edge of [-1, 1]) {
+      for (let i = -diamondsPerSide; i <= diamondsPerSide; i++) inlay(i * railPitch, edge * (tableHalfDepth - .039));
+      inlay(edge * (halfWidth - .039), 0);
     }
     // The felt spans the extension leaves. Their joinery remains visible in the walnut rim and apron.
     const extensions = Math.round((halfWidth - baseTableHalfWidth) / railPitch);
@@ -221,6 +264,8 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
 
   const chair = new Group();
   chair.name = 'Upholstered dining chair';
+  // The cushion is 50 × 45 cm, with its top 46.3 cm above the shoe soles.
+  chair.scale.set(.8, .463 / .5665, .82);
   // The prefab stays out of the draw list; the scene owns its shared GPU resources.
   chair.visible = false;
   scene.add(chair);
@@ -235,17 +280,19 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
   }
   block(walnut, 0, .466, .045, .55, .071, .52, .025);
   block(seam, 0, .494, .065, .62, .049, .54, .024);
-  block(upholstery, 0, .522, .065, .622, .089, .55, .044);
+  piece(makeCushion(.622, .089, .55, .044, chair.scale), upholstery, 0, .522, .065);
   for (const x of [-.243, .243]) {
     strut(walnut, new Vector3(x, .47, -.14), new Vector3(x, .998, -.237), .041, .046);
   }
-  const backFrame = new RoundedBoxGeometry(.614, .36, .105, 2, .052);
+  const backFrame = new RoundedBoxGeometry(.614, .36, .105, 1, .034);
   mapFurnitureGrain(backFrame, 'x');
   piece(backFrame.rotateX(-.15), walnut, 0, .913, -.228);
-  piece(new RoundedBoxGeometry(.583, .325, .084, 2, .042).rotateX(-.15), upholstery, 0, .915, -.183);
+  piece(makeCushion(.583, .325, .084, .032, chair.scale).rotateX(-.15), upholstery, 0, .915, -.183);
+  for (const x of [-.243, .243]) {
+    const plug = new CircleGeometry(.011, 8).toNonIndexed().rotateY(Math.PI).translate(x, .033, -.0535);
+    piece(plug.rotateX(-.15), brass, 0, .913, -.228);
+  }
   flush(chair);
-  // The cushion is 50 × 45 cm, with its top 46.3 cm above the shoe soles.
-  chair.scale.set(.8, .463 / .5665, .82);
   const coasterCanvas = document.createElement('canvas');
   coasterCanvas.width = coasterCanvas.height = 128;
   const cork = coasterCanvas.getContext('2d')!;
@@ -258,14 +305,17 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
   cork.beginPath(); cork.arc(64, 64, 55, 0, 2 * Math.PI); cork.stroke();
   const corkMap = new CanvasTexture(coasterCanvas);
   corkMap.colorSpace = SRGBColorSpace;
-  const coaster = new Mesh(new CylinderGeometry(drinkPlace.radius, drinkPlace.radius, drinkPlace.coasterHeight, 32),
+  const coaster = new Mesh(new CylinderGeometry(drinkPlace.radius, drinkPlace.radius, drinkPlace.coasterHeight, 18),
     new MeshStandardMaterial({ map: corkMap, roughness: .92 }));
   coaster.name = 'Cork coaster';
   coaster.position.set(drinkPlace.x, deskHeight + drinkPlace.coasterHeight / 2, drinkPlace.z);
   coaster.visible = false;
   coaster.receiveShadow = true;
   scene.add(coaster);
-  return { chair, coaster, cardBack, setHalfWidth };
+  const walkingShadow = new Mesh(new PlaneGeometry(.72, .82).rotateX(-Math.PI / 2), contact);
+  walkingShadow.visible = false;
+  scene.add(walkingShadow);
+  return { chair, coaster, walkingShadow, cardBack, setHalfWidth };
 };
 
 export type PokerFurniture = ReturnType<typeof makePokerFurniture>;

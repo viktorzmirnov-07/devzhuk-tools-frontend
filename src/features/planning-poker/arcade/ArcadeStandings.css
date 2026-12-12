@@ -1,0 +1,93 @@
+.arcade-standings {
+  --brass: #efc781; --mint: #91dbb7; --sage: #b2c8bc;
+  font-variant-numeric: tabular-nums; text-align: left; font-size: 14px; line-height: 1.3;
+}
+.arcade-standings .MuiTabs-root { min-height: 40px; border-bottom: 1px solid #41635b; }
+.arcade-standings .MuiTab-root {
+  min-width: 0; min-height: 40px; padding: 3px; font-size: 13px;
+  color: var(--sage); text-transform: none; line-height: 1.15;
+}
+.arcade-standings .MuiTab-root:first-child { flex-grow: 1.2; }
+.arcade-standings .MuiTab-root.Mui-selected { color: var(--brass); background: #efc7810a; }
+.arcade-standings .MuiTabs-indicator { background: var(--brass); }
+.arcade-standings .MuiLinearProgress-root { color: var(--mint); height: 2px; margin-bottom: -2px; }
+.arcade-standings .MuiAlert-root { margin-top: 8px; overflow-wrap: anywhere; }
+.arcade-standings bdi { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.standings-mine {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 6px;
+  padding: 10px 12px 0; margin-top: 10px; border-radius: 9px;
+  border: 1px solid #537869; background: linear-gradient(110deg, #244940, #132c28);
+}
+.standings-mine strong, .standings-tools strong { display: flex; align-items: center; gap: 5px; }
+.standings-mine strong span, .standings-mine strong svg { color: var(--mint); }
+.standings-mine .MuiButton-root {
+  justify-self: start; color: var(--brass); min-height: 36px; margin-left: -4px; font-size: 13px;
+}
+.standings-mine dl {
+  grid-area: 1 / 2 / 3; display: flex; align-items: center; text-align: center;
+  margin: 0 0 10px; gap: 12px;
+}
+.standings-mine dt, .arcade-standings thead {
+  color: var(--sage); font-size: 10px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase;
+}
+.standings-mine dd { color: var(--mint); font-weight: 700; font-size: 21px; margin: 1px 0 0; }
+.standings-tools { display: flex; align-items: center; gap: 4px; margin: 3px 0; }
+.standings-tools strong { font-size: 13px; margin-right: auto; }
+.standings-tools svg { color: var(--brass); }
+.standings-tools .MuiButton-root {
+  font-size: 13px; color: var(--mint); min-height: 38px; min-width: 0; padding: 3px 6px;
+}
+.standings-tools .MuiIconButton-root { height: 40px; width: 40px; }
+.standings-tools button:hover, .standings-mine button:hover { background: #ffffff10; }
+.standings-tools button:disabled { opacity: .5; }
+.arcade-standings table { width: 100%; table-layout: fixed; border-spacing: 0; }
+.arcade-standings th, .arcade-standings td {
+  padding: 7px 5px; text-align: right; overflow-wrap: anywhere; border-bottom: 1px solid #ffffff13;
+}
+.arcade-standings thead th { position: sticky; top: 0; background: #203d37; }
+.arcade-standings tr > :first-child { width: 45px; text-align: center; }
+.arcade-standings tr > :nth-child(2) { text-align: left; }
+.arcade-standings tr > :nth-child(n+3) { width: 32%; }
+.arcade-standings [data-duel=true] tr > :nth-child(n+3) { width: 15%; }
+.arcade-standings tbody th { font-weight: 550; }
+.arcade-standings tbody bdi { display: inline-block; vertical-align: middle; max-width: 100%; }
+.arcade-standings tr[data-me=true] { background: #28534875; color: var(--mint); }
+.arcade-standings tr[data-me=true] bdi { max-width: calc(100% - 33px); }
+.arcade-standings th small { margin-left: 6px; font-size: 11px; vertical-align: middle; }
+.arcade-standings td:nth-child(3) { font-weight: 700; color: var(--brass); }
+.arcade-standings [data-rank] {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; color: var(--sage); font-size: 13px;
+}
+.arcade-standings [data-rank="1"] { --medal: #ffce68; }
+.arcade-standings [data-rank="2"] { --medal: #d3dfed; }
+.arcade-standings [data-rank="3"] { --medal: #e69b68; }
+.arcade-standings :is([data-rank="1"], [data-rank="2"], [data-rank="3"]) {
+  font-weight: 800; border-radius: 50%; color: #141d1b;
+  background: linear-gradient(150deg, #fff8, transparent 56%, #4124083d), var(--medal);
+  box-shadow: inset 0 0 0 1px var(--medal), inset 0 0 0 2px #141d1b4a;
+}
+.standings-empty {
+  display: grid; justify-items: center; gap: 6px; padding: clamp(12px, 12cqh, 72px) 8px;
+  text-align: center; color: var(--sage); font-size: 13px;
+}
+.standings-empty svg { color: var(--brass); }
+.standings-empty strong { color: #f5ecda; font-size: 16px; }
+@container (max-width: 355px) {
+  .arcade-standings .MuiTab-root { font-size: 12px; }
+  .arcade-standings [data-duel=true] thead th span { display: none; }
+  .arcade-standings [data-duel=true] tr > :nth-child(n+3) { width: 16%; }
+  .arcade-standings tbody { font-size: 13px; }
+  .arcade-standings tr > :first-child { width: 40px; }
+  .arcade-standings thead th:first-child { white-space: nowrap; letter-spacing: 0; }
+  .arcade-standings th, .arcade-standings td { padding: 6px 3px; }
+  .standings-mine { padding: 8px 8px 0; }
+  .standings-mine dl { gap: 6px; }
+  .standings-mine dt { font-size: 9px; letter-spacing: .02em; }
+  .standings-mine dd { font-size: 17px; }
+  .standings-tools strong, .standings-tools .MuiButton-root, .standings-mine .MuiButton-root { font-size: 12px; }
+}
+@container (max-width: 270px) {
+  .standings-tools strong svg, .standings-mine .MuiButton-startIcon { display: none; }
+  .arcade-standings .MuiTab-root { font-size: 11px; }
+  .arcade-standings [data-duel=true] td { font-size: 12px; }
+}

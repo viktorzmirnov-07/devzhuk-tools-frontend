@@ -26,11 +26,18 @@ export interface SipMotion {
 }
 
 export const sampleSipMotion = (progress: number, target: SipMotion) => {
-  const frame = Math.max(0, Math.min(1, progress)) * (handHeight.length - 1);
+  // Hold the rim on the lips while the glass tilts, within the original
+  // 1.8 s action. The return is slightly slower than the lift.
+  const t = Math.max(0, Math.min(1, progress));
+  const peak = 16;
+  const frame = t < .38 ? peak * t / .38
+    : peak + (handHeight.length - 1 - peak) * Math.max(0, t - .58) / (1 - .58);
   const index = Math.floor(frame);
   const next = Math.min(index + 1, handHeight.length - 1);
   const weight = frame - index;
   target.lift = handHeight[index] + weight * (handHeight[next] - handHeight[index]);
   target.reach = handReach[index] + weight * (handReach[next] - handReach[index]);
-  target.tilt = headLean[index] + weight * (headLean[next] - headLean[index]);
+  const tilt = headLean[index] + weight * (headLean[next] - headLean[index]);
+  const tip = Math.max(0, 1 - Math.abs(t - .48) / .10);
+  target.tilt = .56 * tilt + .44 * tip * tip * (3 - 2 * tip);
 };

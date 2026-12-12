@@ -158,7 +158,7 @@ export const createPokerDealer = (scene: Scene, chairTemplate: Group, ceilingY: 
   const scoreboard = makePokerScoreboard(ceilingY);
   scene.add(station, scoreboard.board);
   return {
-    eye, update: scoreboard.update, faceCamera: scoreboard.faceCamera,
+    eye, screens: scoreboard.screens, update: scoreboard.update, tick: scoreboard.tick, setLamp: scoreboard.setLamp,
     dispose() {
       scoreboard.dispose();
       station.removeFromParent();

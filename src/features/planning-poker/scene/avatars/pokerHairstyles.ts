@@ -63,21 +63,27 @@ export const sculptHair = (s: Sculpture, look: PreviewAppearance, skin: string, 
   };
 
   const turns = style === 'bun' ? 15 : long ? 12 : style === 'crop' ? 19 : 11;
-  const crown = covered ? .245 : curly || style === 'quiff' ? .273 : style === 'crop' ? .239 : .261;
+  const clipped = style === 'crop' || style === 'fade';
+  const crown = covered ? .245 : curly || style === 'quiff' ? .273 : clipped ? .239 : .261;
   const surface = (a: number, t: number): { position: Point; tone: Color } => {
     const front = Math.cos(a), side = Math.sin(a);
     const edge = hairline(a), top = .121;
     const y = MathUtils.lerp(edge, crown, Math.sin(t * Math.PI / 2));
-    if (style === 'crop' && !covered) {
+    if (clipped && !covered) {
       const topLength = MathUtils.smoothstep(t + .13 * front, .14, .64);
       const grain = .5 + .5 * Math.cos(a * 14 + t * 11 + .95 * Math.sin(6 * a + 4 * t));
       const lock = grain ** 2 * (.35 + .65 * (.5 + .5 * Math.sin(a * 3 - 19 * t)));
-      const cut = .004 + (.005 + .010 * lock * (1 - MathUtils.smoothstep(t, .70, .98))) * topLength;
+      const fade = style === 'fade';
+      const blend = MathUtils.smoothstep(y + .022 * front, .124, .198);
+      const cut = fade ? .001 + (.029 + .011 * front + .007 * lock) * blend
+        : .004 + (.005 + .010 * lock * (1 - MathUtils.smoothstep(t, .70, .98))) * topLength;
       const clearance = .005 + .005 * (1 - front) / 2;
       const r = cropRadius(y, a) + (clearance + cut * .6) * Math.sqrt(1 - t);
       const tone = base.clone().multiplyScalar(.68 + .32 * grain);
-      tone.lerp(skinTone, .61 * (1 - MathUtils.smoothstep(t, .01, .40)) * (1 - .75 * Math.max(front, 0)));
-      return { position: [r * side, y + cut * t, .007 + r * front], tone };
+      tone.lerp(skinTone, fade ? .92 * (1 - blend) ** 2 :
+        .61 * (1 - MathUtils.smoothstep(t, .01, .40)) * (1 - .75 * Math.max(front, 0)));
+      const height = y + cut * t;
+      return { position: [r * side, fade ? MathUtils.lerp(height, .268, t ** 6) : height, .007 + r * front], tone };
     }
     const radial = y >= top ? Math.max(0, 1 - ((y - top) / (crown - top)) ** 2.45) ** .45 :
       long ? 1 - .12 * ((top - y) / (top - edge)) ** 2 : Math.sqrt(Math.max(.22, 1 - ((y - top) / .145) ** 2));
@@ -107,7 +113,7 @@ export const sculptHair = (s: Sculpture, look: PreviewAppearance, skin: string, 
   };
 
   const vertices: number[] = [], colors: number[] = [], indices: number[] = [];
-  const segments = curly ? 96 : 64, rings = curly ? 27 : 15;
+  const segments = curly ? 72 : 48, rings = curly ? 21 : covered ? 9 : 13;
   for (let ring = -1; ring <= rings; ring++) {
     for (let segment = 0; segment <= segments; segment++) {
       const { position: [x, y, z], tone } = surface(segment * 2 * Math.PI / segments, Math.max(0, ring) / rings);
@@ -129,7 +135,40 @@ export const sculptHair = (s: Sculpture, look: PreviewAppearance, skin: string, 
   s.shape(cap, '#ffffff');
   cap.dispose();
 
-  if (style === 'bun') {
+  if (style === 'ponytail') {
+    // The tie drops to the nape under a hat. Sweep a tapered, fluted lock
+    // away from the back of the collar even when the head tilts to drink.
+    const tie = covered ? .094 : .178;
+    s.oval([0, tie, -.125], [.047, .041, .047], hairColor);
+    s.oval([0, tie - .008, -.153], [.038, .034, .020], '#b98c57', [-.44, 0, 0]);
+    const tail = new BufferGeometry();
+    const coords: number[] = [], stitch: number[] = [], shades: number[] = [];
+    const rings = 10, sides = 20;
+    for (let j = 0; j <= rings; j++) {
+      const t = j / rings;
+      const radius = (.027 + .038 * Math.sin(Math.PI * t)) * (1 - t ** 2);
+      for (let i = 0; i < sides; i++) {
+        const a = i * Math.PI * 2 / sides;
+        const ridge = .5 + .5 * Math.cos(a * 6 + t * 5);
+        const r = radius * (.89 + .11 * ridge);
+        coords.push(.041 * t * t + r * Math.sin(a), tie - .012 - (covered ? .177 : .247) * t,
+          -.164 - .019 * Math.sin(t * Math.PI * 1.4) + .66 * r * Math.cos(a));
+        base.clone().lerp(sheen, .30 * ridge).toArray(shades, shades.length);
+        if (j === rings) continue;
+        const k = j * sides + i, next = j * sides + (i + 1) % sides;
+        stitch.push(k, k + sides, next);
+        if (j < rings - 1) stitch.push(next, k + sides, next + sides);
+      }
+    }
+    tail.setAttribute('position', new BufferAttribute(new Float32Array(coords), 3));
+    tail.setAttribute('color', new BufferAttribute(new Float32Array(shades), 3));
+    tail.setIndex(stitch);
+    tail.computeVertexNormals();
+    s.shape(tail, hairColor);
+    tail.dispose();
+    for (const side of [-1, 1]) s.curve([[side * .068, .177, .090], [side * .087, .122, .070],
+      [side * .085, .083, .060], [side * .095, .041, .042]], .004, hairColor);
+  } else if (style === 'bun') {
     const y = covered ? .088 : .219, z = covered ? -.125 : -.117;
     s.oval([0, y, z], [.062, .055, .055], hairColor, [-.4, 0, 0]);
     // The pinched centre and swept coils stay on the back of the head even under a brim.

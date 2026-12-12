@@ -1,9 +1,10 @@
 import {
-  BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, InstancedBufferAttribute, InstancedMesh,
-  Mesh, Object3D, Path, PlaneGeometry, RepeatWrapping, ShaderMaterial, Shape, ShapeGeometry,
+  BoxGeometry, CanvasTexture, Color, CylinderGeometry, Frustum, Group, InstancedBufferAttribute, InstancedMesh,
+  Matrix4, Mesh, Object3D, Path, PlaneGeometry, RepeatWrapping, ShaderMaterial, Shape, ShapeGeometry,
   SRGBColorSpace, Vector2, Vector3,
 } from 'three';
 import type { BufferGeometry, Camera } from 'three';
+import { lowSun, skyTint, windowDirection } from '../controls/pokerDaylight';
 import { windowCleanerVisit } from './pokerWindowCleaner';
 
 export const loungeWindow = { x: 1.16, y: 2.34, z: -3.24, width: 3.92, height: 1.97 };
@@ -44,9 +45,10 @@ const facadeWindows = (glassTower: boolean) => {
     ctx.fillStyle = glassTower ? '#485a61' : '#80776c'; ctx.fillRect(left - 2, upper - 2, w + 4, h + 6);
     ctx.fillStyle = '#414f52'; ctx.fillRect(left, upper, w, h);
     const pattern = (row * 7 + col * 5) % 13;
+    const lit = pattern === 1 || pattern === 4 || pattern === 9;
     const glass = ctx.createLinearGradient(left, upper, left + w * .7, upper + h);
-    glass.addColorStop(0, pattern === 1 && !glassTower ? '#e2c392' : glazing[pattern % glazing.length]);
-    glass.addColorStop(1, pattern === 1 && !glassTower ? '#b89469' : '#485c67');
+    glass.addColorStop(0, lit ? '#ffd78c' : glazing[pattern % glazing.length]);
+    glass.addColorStop(1, lit ? '#e4954b' : '#485c67');
     ctx.fillStyle = glass; ctx.fillRect(left + 2, upper + 2, w - 4, h - 5);
     ctx.fillStyle = glassTower ? '#879b9c' : '#aaa090';
     ctx.fillRect(left + w * .50, upper, 1.8, h);
@@ -74,15 +76,33 @@ export const buildWindowExterior = (parent: Object3D) => {
   root.name = 'City outside the window';
   root.position.set(loungeWindow.x, loungeWindow.y, loungeWindow.z);
   parent.add(root);
-  const eye = new Vector3();
+  const eye = new Vector3(), lastEye = new Vector3(Infinity, 0, 0);
   const halfSize = new Vector2(loungeWindow.width / 2, loungeWindow.height / 2);
-  const updateEye = (_renderer: unknown, _scene: unknown, camera: Camera) => {
-    camera.getWorldPosition(eye);
-    root.worldToLocal(eye);
+  const aperture = new Frustum(), projection = new Matrix4(), view = new Matrix4();
+  // Both shaders share one palette. Interpolate in linear light only when the room clock changes.
+  const horizon = new Color(), zenith = new Color(), clouds = new Color(), haze = new Color();
+  const ambient = new Color(), sun = new Color(), lamps = { value: 0 };
+  const sunDirection = new Vector3(), sunlight = { value: 0 };
+  const setDaylight = (daylight: number, dusk: number, azimuth = 0) => {
+    const time = { daylight, dusk, azimuth };
+    const warmth = lowSun(time);
+    const gold = new Color(azimuth > 0 ? 0xffc48b : 0xffdeb1);
+    horizon.copy(skyTint(0x344263, 0xe7f0ff, 0xffae79, time)).lerp(gold, warmth);
+    zenith.copy(skyTint(0x0c1837, 0x5199df, 0x394780, time));
+    clouds.copy(skyTint(0x435375, 0xfffdfa, 0xffc7ad, time));
+    haze.copy(skyTint(0x182b4f, 0xb6d5f1, 0xab7383, time)).lerp(gold, .54 * warmth);
+    ambient.copy(skyTint(0x334574, 0xb7d2ef, 0x826288, time)).lerp(gold, .35 * warmth);
+    sun.copy(skyTint(0x263957, 0xffedc9, 0xff9858, time)).lerp(gold, warmth);
+    sunDirection.copy(windowDirection(time));
+    sunlight.value = Math.min(1, daylight + dusk);
+    lamps.value = Math.min(1, 1 - daylight + dusk * .2);
   };
+  setDaylight(.15, .55);
 
   const sky = new ShaderMaterial({
-    uniforms: { eye: { value: eye } },
+    uniforms: { eye: { value: eye }, horizon: { value: horizon }, zenith: { value: zenith },
+      clouds: { value: clouds }, haze: { value: haze }, ambient: { value: ambient },
+      sunDirection: { value: sunDirection }, sunlight },
     depthWrite: false, toneMapped: false,
     vertexShader: `
       varying vec3 ray;
@@ -92,6 +112,8 @@ export const buildWindowExterior = (parent: Object3D) => {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
+      uniform vec3 eye, horizon, zenith, clouds, haze, ambient, sunDirection;
+      uniform float sunlight;
       varying vec3 ray;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545); }
       float noise(vec2 p) {
@@ -101,27 +123,42 @@ export const buildWindowExterior = (parent: Object3D) => {
       void main() {
         vec3 dir = normalize(ray);
         float high = smoothstep(-.06, .58, dir.y);
-        vec3 color = mix(vec3(.90,.67,.46), vec3(.14,.34,.56), high);
-        vec2 p = dir.xz/(.23+max(dir.y,0.)) * vec2(3.,6.);
-        float cloud = noise(p)*.58 + noise(p*2.1)*.29 + noise(p*4.5)*.13;
-        color = mix(color, mix(vec3(.96,.76,.59),vec3(.84,.84,.79),high),
-          smoothstep(.46,.76,cloud)*smoothstep(-.02,.14,dir.y)*.64);
-        float sunlight = max(dot(dir,normalize(vec3(-.48,.21,-1.))),0.);
-        color += vec3(.33,.20,.09)*pow(sunlight,55.) + vec3(.3,.24,.16)*smoothstep(.99979,.99996,sunlight);
+        vec3 color = mix(horizon, zenith, high);
+        if (dir.y > -.02) {
+          vec2 p = dir.xz/(.23+max(dir.y,0.)) * vec2(3.,6.);
+          float cloud = noise(p)*.67 + noise(p*2.1)*.33;
+          float facing = dot(dir,sunDirection);
+          color += sunlight * vec3(1.,.79,.52) * (.28*smoothstep(.94,1.,facing)+smoothstep(.99972,.99996,facing));
+          if (sunlight < .25) {
+            vec2 star = dir.xy * 88.;
+            float sparkle = smoothstep(.968,1.,hash(floor(star))) * (1.-smoothstep(.0,.18,length(fract(star)-.5)));
+            color += vec3(.64,.77,1.) * sparkle * (.25-sunlight)*3. * high;
+          }
+          color = mix(color, clouds, smoothstep(.46,.76,cloud)*smoothstep(-.02,.14,dir.y)*.66);
+        } else {
+          // Project the courtyard onto the pane instead of drawing a 92 m slab behind the room.
+          vec3 yard = eye + dir * ((-9.04-eye.y)/dir.y);
+          if (yard.z > -40. && abs(yard.x)<46.) {
+            color = mix(ambient*.26,haze,smoothstep(3.,43.,-yard.z)*.66);
+          }
+        }
         gl_FragColor = vec4(color,1.);
         #include <colorspace_fragment>
       }`,
   });
   const skyOpening = new Mesh(new PlaneGeometry(loungeWindow.width, loungeWindow.height), sky);
-  skyOpening.name = 'Daylight through the open wall';
+  skyOpening.name = 'Sky through the lounge window';
   skyOpening.geometry.computeBoundingSphere();
-  skyOpening.renderOrder = -5;
-  skyOpening.onBeforeRender = updateEye;
+  // The pane is closer than every outside prop. Draw its sky before the lift
+  // so its color cannot paint over the cleaner through the glass.
+  skyOpening.renderOrder = -1;
   root.add(skyOpening);
 
   const masonry = facadeWindows(false), curtainWall = facadeWindows(true);
   const finish = new ShaderMaterial({
-    uniforms: { eye: { value: eye }, halfSize: { value: halfSize }, masonry: { value: masonry }, curtainWall: { value: curtainWall } },
+    uniforms: { eye: { value: eye }, halfSize: { value: halfSize }, masonry: { value: masonry },
+      curtainWall: { value: curtainWall }, haze: { value: haze }, ambient: { value: ambient },
+      sun: { value: sun }, sunDirection: { value: sunDirection }, lamps },
     toneMapped: false,
     vertexShader: `
       attribute float facade;
@@ -136,7 +173,8 @@ export const buildWindowExterior = (parent: Object3D) => {
         gl_Position = projectionMatrix * modelViewMatrix * point;
       }`,
     fragmentShader: `
-      uniform vec3 eye;
+      uniform vec3 eye, ambient, sun, haze, sunDirection;
+      uniform float lamps;
       uniform vec2 halfSize;
       uniform sampler2D masonry, curtainWall;
       varying vec3 wallPoint, tint, faceNormal, local;
@@ -147,15 +185,17 @@ export const buildWindowExterior = (parent: Object3D) => {
         vec2 atGlass = eye.xy - ray.xy*(eye.z/ray.z);
         if (any(greaterThan(abs(atGlass),halfSize))) discard;
         vec3 n = normalize(faceNormal), surface = tint;
+        float lit = 0.;
         if (type > .5 && abs(n.y)<.6) {
           vec2 uv = vec2(abs(n.x)>.6 ? local.z : local.x,local.y)/vec2(2.45,2.35);
           vec4 pane = type > 1.5 ? texture2D(curtainWall,uv) : texture2D(masonry,uv);
-          surface = mix(tint,pane.rgb,pane.a);
+          lit = smoothstep(.16,.42,pane.r-pane.b) * pane.a;
+          vec3 glazing = mix(pane.rgb, vec3(.27,.44,.60), lit * (1.-lamps));
+          surface = mix(tint,glazing,pane.a);
         }
-        float sun = max(dot(n,normalize(vec3(-.58,.78,.38))),0.);
-        vec3 color = surface*(vec3(.72,.78,.84) + vec3(.55,.39,.23)*sun);
-        float haze = smoothstep(3.,43.,-wallPoint.z);
-        color = mix(color,vec3(.54,.62,.65),haze*.76);
+        float exposure = max(dot(n,sunDirection),0.);
+        vec3 color = surface*(ambient + sun*exposure + lamps*lit*1.14);
+        color = mix(color,haze,smoothstep(3.,43.,-wallPoint.z)*.66);
         gl_FragColor = vec4(color,1.);
         #include <colorspace_fragment>
       }`,
@@ -239,34 +279,72 @@ export const buildWindowExterior = (parent: Object3D) => {
   solid(-8.0,4.55,-22,1.90,.73,1.70,'#bab3a0',1);
   solid(-8.0,5.07,-22,1.33,.38,1.30,'#b6ad9e');
   pitched.push([-8.0,5.64,-22,.74,.80,.72,'#859b92',0,Math.PI/4]);
-  solid(0,ground-.14,-19,92,.2,42,'#77796e');
   const batch = (name: string, geometry: BufferGeometry, pieces: BuildingPiece[]) => {
     const mesh = new InstancedMesh(geometry,finish,pieces.length);
     mesh.name = name;
-    const pose = new Object3D(), color = new Color(), types = new Float32Array(pieces.length);
-    pieces.forEach(([x,y,z,w,h,d,tint,facade=0,yaw=0,tilt=0],i) => {
+    const pose = new Object3D(), types = new InstancedBufferAttribute(new Float32Array(pieces.length),1);
+    geometry.computeBoundingBox();
+    const instances = pieces.map(([x,y,z,w,h,d,tint,facade=0,yaw=0,tilt=0]) => {
       pose.position.set(x,y,z); pose.scale.set(w,h,d); pose.rotation.set(0,yaw,tilt); pose.updateMatrix();
-      mesh.setMatrixAt(i,pose.matrix); mesh.setColorAt(i,color.set(tint)); types[i] = facade;
+      const bounds = geometry.boundingBox!.clone().applyMatrix4(pose.matrix);
+      return { bounds, matrix: pose.matrix.clone(), color: new Color(tint), facade };
     });
-    geometry.setAttribute('facade',new InstancedBufferAttribute(types,1));
+    const slots = new Int32Array(instances.length).fill(-1);
+    geometry.setAttribute('facade', types);
     // The skyline can only contribute pixels inside this window, even though its geometry spans several blocks.
     mesh.boundingSphere = skyOpening.geometry.boundingSphere!.clone();
     // Opaque room geometry has populated depth before these fragments run.
     mesh.renderOrder = 3;
-    mesh.onBeforeRender = updateEye;
     root.add(mesh);
-    return mesh;
+    return {
+      cull() {
+        let count = 0, changed = false;
+        for (let i = 0; i < instances.length; i++) {
+          const item = instances[i];
+          if (!aperture.intersectsBox(item.bounds)) continue;
+          if (slots[count] !== i) {
+            slots[count] = i;
+            mesh.setMatrixAt(count, item.matrix);
+            mesh.setColorAt(count, item.color);
+            types.setX(count, item.facade);
+            changed = true;
+          }
+          count++;
+        }
+        mesh.count = count;
+        mesh.visible = count > 0;
+        if (changed) {
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.instanceColor!.needsUpdate = true;
+          types.needsUpdate = true;
+        }
+      },
+      dispose() { mesh.dispose(); geometry.dispose(); },
+    };
   };
   const skyline = batch('Lofts and skyline',new BoxGeometry(),blocks);
   const tanks = batch('Roof tank and steel hoops',new CylinderGeometry(1,1,1,16),round);
   const roofs = batch('Pitched roofs',new CylinderGeometry(.025,1,1,12),pitched);
-  const cleaner = windowCleanerVisit(root, halfSize);
+  const cleaner = windowCleanerVisit(root, halfSize, { ambient, sun, sunDirection });
   return {
-    pane: skyOpening, cleaner,
+    pane: skyOpening, cleaner, setDaylight,
+    updateExterior(camera: Camera) {
+      root.worldToLocal(camera.getWorldPosition(eye));
+      if (eye.equals(lastEye)) return;
+      lastEye.copy(eye);
+      root.visible = eye.z > 0;
+      if (!root.visible) return;
+      // The pane is the near plane of an asymmetric frustum. Reject whole buildings
+      // before submission, keeping per-pixel clipping only for the ones on its edges.
+      projection.makePerspective(-halfSize.x - eye.x, halfSize.x - eye.x,
+        halfSize.y - eye.y, -halfSize.y - eye.y, eye.z, eye.z + 50);
+      aperture.setFromProjectionMatrix(projection.multiply(view.makeTranslation(-eye.x, -eye.y, -eye.z)));
+      skyline.cull(); tanks.cull(); roofs.cull();
+    },
     dispose() {
       cleaner.dispose();
       root.removeFromParent();
-      for (const city of [skyline,tanks,roofs]) { city.dispose(); city.geometry.dispose(); }
+      skyline.dispose(); tanks.dispose(); roofs.dispose();
       skyOpening.geometry.dispose(); sky.dispose(); finish.dispose(); masonry.dispose(); curtainWall.dispose();
     },
   };

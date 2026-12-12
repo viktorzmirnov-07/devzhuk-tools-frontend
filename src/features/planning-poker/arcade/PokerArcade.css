@@ -1,0 +1,73 @@
+.poker-room-3d .poker-room-viewport.arcade-active {
+  position: fixed; inset: 0; z-index: 1400; height: 100dvh; width: 100%; background: #101b1b;
+}
+.arcade-active > :not(canvas, .poker-arcade) { visibility: hidden; }
+.poker-arcade { display: grid; place-items: center; }
+.poker-hud-tools [aria-label="Wall games"] button { font-size: 12px; }
+.poker-arcade .MuiBackdrop-root { background-color: #060f1140; }
+.arcade-screen {
+  width: var(--arcade-width, min(86vw, 480px)); height: var(--arcade-height, min(89dvh, 600px));
+  display: grid; grid-template-rows: 48px minmax(0, 1fr); padding: 0 12px 12px;
+  background: radial-gradient(ellipse at top, #173431 0%, #101b1b 80%);
+  box-shadow: 0 0 0 1px #ddb670, 0 0 0 4px #43281e, 0 0 0 5px #bf8d50, 0 10px 24px #0007;
+  color: #f5ecda; outline: none; user-select: none;
+}
+.arcade-screen > header { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.arcade-screen > header h2 { margin: 0 auto 0 0; font: bold 21px Georgia, serif; letter-spacing: -.4px; }
+.arcade-screen > header button:first-child { margin-left: -6px; }
+@media (max-width: 360px) {
+  .arcade-screen > header h2 { font-size: 18px; }
+}
+.arcade-screen > header button { margin-right: -6px; height: 40px; width: 40px; color: #efc781; }
+.arcade-content { container-type: size; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.arcade-screen button:focus-visible { outline: 2px solid #fff4d8; outline-offset: -2px; }
+.arcade-duel {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px;
+  min-height: 100cqh; align-content: center; text-align: center;
+}
+.duel-players, .duel-actions { display: flex; gap: 8px; justify-content: center; }
+.duel-players > div {
+  display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1;
+  font-size: 15px; background: #ffffff06; border: 1px solid #45655d; padding: 8px; border-radius: 8px;
+}
+.duel-players strong, .duel-status, .arcade-duel small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duel-players > [data-turn=true] { border-color: #deb879; background: #efc7810f; }
+.duel-status { color: #efc781; font-size: 16px; font-weight: 650; }
+.duel-grid {
+  justify-self: center; display: grid; grid-template: repeat(3, 1fr) / repeat(3, minmax(0, 1fr));
+  width: min(100%, clamp(148px, calc(100cqh - 206px), 346px)); aspect-ratio: 1; gap: 3px;
+  background: radial-gradient(ellipse, #efc781, #866431 82%, transparent);
+  overflow: hidden; border-radius: 12px;
+}
+.duel-grid .duel-square { background: #143533; border-radius: 2px; touch-action: manipulation; }
+.duel-square:not(:disabled):hover, .duel-grid .duel-square[data-winner=true] { background: #285348; }
+.duel-square svg { width: 70%; height: 70%; }
+.arcade-duel [data-symbol=X] svg { color: #ff937c; }
+.arcade-duel [data-symbol=O] svg { color: #91dbb7; width: .84em; }
+.duel-grid .duel-square[data-symbol=O] svg { width: 54%; height: 54%; }
+.duel-grid [data-winner=true] svg { filter: drop-shadow(0 0 6px #f4d18499); }
+.arcade-duel small { color: #b2c8bc; font-size: 12px; }
+.arcade-duel .MuiInputBase-root { color: #f5ecda; background: #1d3834; border-radius: 6px; padding: 0 10px; }
+.arcade-duel select option { background: #16241f; color: #f5ecda; }
+.arcade-duel .MuiNativeSelect-icon { color: #efc781; }
+.duel-actions button { min-height: 42px; line-height: 1.15; font-size: 14px; }
+.duel-actions .MuiButton-contained { color: #16241f; background: #efc781; }
+.duel-actions .MuiButton-outlined { color: #f5ecda; border-color: #79603e; }
+.duel-actions button:disabled { opacity: .6; }
+.poker-room-viewport .arcade-return {
+  position: absolute; z-index: 2; top: 10px; left: 10px; min-height: 40px; max-width: 48%;
+  font-size: 13px; line-height: 1.2; color: #efc781; background: #101b1bed; border: 1px solid #987343;
+}
+.poker-room-viewport .arcade-return:hover { background: #204440; }
+@container (max-height: 405px) {
+  .arcade-duel { gap: 5px; }
+  .duel-players > div { padding: 3px; font-size: 13px; }
+  .arcade-duel small { display: none; }
+  .duel-grid { width: min(100%, max(142px, calc(100cqh - 152px))); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arcade-active .arcade-screen { animation: arcade-power 180ms ease-out 430ms backwards; }
+  @keyframes arcade-power { from { opacity: 0; transform: scale(.95); } }
+  .duel-square svg { animation: duel-place 160ms ease-out; }
+  @keyframes duel-place { from { transform: scale(.6); opacity: .35; } }
+}

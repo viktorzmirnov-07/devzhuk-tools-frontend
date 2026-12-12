@@ -1,28 +1,38 @@
 import {
-  CanvasTexture, Color, DirectionalLight, Fog, Group,
-  HemisphereLight, LatheGeometry, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene,
-  ACESFilmicToneMapping, PCFShadowMap, PMREMGenerator, PointLight,
-  SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
+  CanvasTexture, Color, DirectionalLight, Fog,
+  HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene,
+  ACESFilmicToneMapping, PCFShadowMap, PMREMGenerator,
+  SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { BufferGeometry, Material, Object3D } from 'three';
 import type { RoomState } from '../api/pokerApi';
 import { getDealerResults } from '../model/pokerRoundResults';
 import type { WorldCommand } from '../model/worldCommand';
+import { arcadeGames, wallMatch, type ArcadeGame } from '../model/pokerArcade';
+import { createArcadeCamera } from './controls/pokerArcadeCamera';
+import { createPokerClub } from './controls/pokerClub';
+import type { ClubView } from '../model/pokerCabinet';
+import type { PokerQuality } from '../model/pokerQuality';
+import type { PokerLighting } from '../model/pokerLighting';
 import { avatarFlamesAge, pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
 import { createPokerAvatarFlames } from './effects/pokerAvatarFlames';
+import { createConfetti } from './effects/pokerConfetti';
 import { createSeatFurnitureBatches, PokerAvatar } from './avatars/pokerAvatar';
+import { createDepartureRoute, type DepartureRoute } from './avatars/pokerDeparture';
 import { releaseMeshes } from './materials/pokerMaterials';
 import { defaultPreviewAppearance } from '../model/pokerPreviewAppearance';
-import { makePokerEnvironment, pendantRailZ, roomCeilingY } from './environment/pokerEnvironment';
+import { daylightShadowLayer, makePokerEnvironment, roomCeilingY, roomHalfDepth, roomHalfWidth } from './environment/pokerEnvironment';
+import { makePendantLights } from './environment/pokerTableLights';
 import { createPokerCamera, type PokerCameraState } from './controls/pokerCamera';
-import { createPokerRenderResolution } from './controls/pokerRenderResolution';
+import { createPokerRenderResolution, pokerGraphics } from './controls/pokerRenderResolution';
+import { followPokerDaylight, lowSun, skyTint, windowDirection, type PokerDaylight } from './controls/pokerDaylight';
 import { bindPropPointer, createPropPicker } from './controls/pokerRoomPicking';
 import { createCornerSpider } from './props/pokerCornerSpider';
 import { windowCleanerDuration } from './environment/pokerWindowCleaner';
 import {
   archivedChipLimit, cardLength, cardThickness, chipThickness, createPotLayout, createTableChips,
-  createVoteCard, personalPileTop, recentChipLimit, type PotChipPose,
+  createVoteCards, personalPileTop, recentChipLimit, type PotChipPose,
 } from './props/pokerPlayingPieces';
 import { createPokerDealer } from './avatars/pokerDealer';
 import { baseTableHalfWidth, deskHeight, feltHeight, makePokerFurniture, positionSeat, seatCard, tableHalfWidth, type PokerFurniture } from './environment/pokerFurniture';
@@ -38,48 +48,6 @@ const mesh = (parent: Object3D, geometry: BufferGeometry, surface: Material | Ma
   return object;
 };
 
-const makePendantLights = (scene: Scene, ceiling: Group) => {
-  const fixture = new Group();
-  fixture.name = 'Ceiling pendant';
-  const brass = new MeshStandardMaterial({ color: 0xb39a6f, metalness: .64, roughness: .36 });
-  const enamel = new MeshStandardMaterial({ color: 0x364944, metalness: .32, roughness: .42 });
-  const opalGlass = new MeshBasicMaterial({ color: 0xffe5bb });
-  const turned = (profile: number[][]) => {
-    return new LatheGeometry(profile.map(([radius, height]) => new Vector2(radius, height)), 32);
-  };
-  const hardware = turned([[.008, -.43], [.034, -.43], [.034, -.39], [.008, -.385],
-    [.008, -.037], [.056, -.034], [.074, -.022], [.074, 0]]);
-  const shade = turned([[.245, -.533], [.26, -.53], [.265, -.522], [.235, -.51],
-    [.18, -.493], [.133, -.466], [.085, -.445], [.055, -.434], [.03, -.43]]);
-  const diffuser = turned([[0, -.565], [.10, -.56], [.185, -.547], [.245, -.533]]);
-  fixture.add(new Mesh(hardware, brass), new Mesh(shade, enamel), new Mesh(diffuser, opalGlass));
-
-  // Each canopy meets a ceiling beam. The bulbs keep lighting the felt during a cutaway.
-  const lamps = [-1, 1].map(side => {
-    const pendant = fixture.clone();
-    pendant.position.set(0, roomCeilingY - .079, side * pendantRailZ);
-    ceiling.add(pendant);
-    const light = new PointLight(0xffd6a1, 4, 8, 2);
-    scene.add(light);
-    return { side, pendant, light };
-  });
-  const fit = (tableHalfWidth: number) => {
-    for (const { side, pendant, light } of lamps) {
-      pendant.position.x = side * Math.max(1.38, tableHalfWidth * .59);
-      light.position.copy(pendant.position);
-      light.position.y -= .575;
-    }
-  };
-  fit(baseTableHalfWidth);
-  return {
-    fit,
-    setOff(off: boolean) {
-      for (const { light } of lamps) light.intensity = off ? 0 : 4;
-      opalGlass.color.setHex(off ? 0x716e68 : 0xffe5bb);
-    },
-  };
-};
-
 const plaque = (parent: Object3D, width: number, height: number) => {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * 768); canvas.height = Math.round(height * 768);
@@ -87,20 +55,21 @@ const plaque = (parent: Object3D, width: number, height: number) => {
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   const object = mesh(parent, new PlaneGeometry(width, height), new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }), 0, 0, 0);
+  object.renderOrder = 3;
   object.castShadow = object.receiveShadow = false;
   let previous = '';
   return {
     object,
-    paint(title: string, subtitle: string, style: 'normal' | 'self' | 'outlier' = 'normal') {
-      const key = JSON.stringify([title, subtitle, style]);
+    paint(title: string, subtitle: string, style: 'normal' | 'self' | 'outlier' = 'normal', ready = false) {
+      const key = JSON.stringify([title, subtitle, style, ready]);
       if (key === previous) return;
       previous = key;
       const w = canvas.width, h = canvas.height;
       context.clearRect(0, 0, w, h);
       const padding = Math.ceil(h * .17);
       const available = w - 2 * padding;
-      const titleFont = `650 ${h * .48}px system-ui`;
-      const detailFont = `550 ${h * .27}px system-ui`;
+      const titleFont = `650 ${h * .5}px system-ui`;
+      const detailFont = `550 ${h * .29}px system-ui`;
       context.textAlign = 'center'; context.textBaseline = 'middle';
       context.font = titleFont;
       let visibleTitle = title;
@@ -111,23 +80,26 @@ const plaque = (parent: Object3D, width: number, height: number) => {
       const plateWidth = Math.min(w, Math.max(titleWidth, context.measureText(subtitle).width) + 2 * padding);
       context.beginPath(); context.roundRect((w - plateWidth) / 2, 1, plateWidth, h - 2, h * .18);
       const outlier = style === 'outlier';
-      context.fillStyle = outlier ? '#f4be68' : 'rgba(24,33,34,.86)'; context.fill();
+      context.fillStyle = outlier ? '#f4be68' : ready ? 'rgba(14,67,61,.95)' : 'rgba(20,28,30,.92)'; context.fill();
       if (outlier) {
         context.strokeStyle = '#382615'; context.lineWidth = 2; context.stroke();
       }
       context.fillStyle = outlier ? '#382615' : style === 'self' ? '#ffe0a1' : '#f7f4ed';
       context.font = titleFont; context.fillText(visibleTitle, w / 2, h * .34);
-      context.fillStyle = outlier ? '#382615' : '#e4e0d6'; context.font = detailFont;
+      context.fillStyle = outlier ? '#382615' : ready ? '#abf7da' : '#e4e0d6'; context.font = detailFont;
       context.fillText(subtitle, w / 2, h * .76, available);
       texture.needsUpdate = true;
     },
   };
 };
 
-const makeSeat = (scene: Scene, color: number, furniture: PokerFurniture, chips: ReturnType<typeof createTableChips>) => {
+const makeSeat = (scene: Scene, color: number, furniture: PokerFurniture,
+  chips: ReturnType<typeof createTableChips>, cards: ReturnType<typeof createVoteCards>) => {
   const actor = new PokerAvatar(scene, furniture);
-  const { card, drawVote } = createVoteCard(furniture.cardBack);
-  scene.add(card);
+  const shadow = furniture.walkingShadow.clone();
+  shadow.material = shadow.material.clone();
+  actor.add(shadow);
+  const card = cards.make();
   const chip = chips.make(color);
   const stacks = chips.makeStacks(color);
   stacks.object.position.set(-.065, deskHeight, .43);
@@ -135,12 +107,12 @@ const makeSeat = (scene: Scene, color: number, furniture: PokerFurniture, chips:
   const name = plaque(scene, .49, .14);
   actor.visible = card.visible = chip.visible = name.object.visible = false;
   return {
-    actor, chip, stacks, card, name, id: 0, slot: -1, lastName: '', departedAt: null as number | null,
+    actor, shadow, chip, stacks, card, name, id: 0, slot: -1, lastName: '',
+    departure: null as { startedAt: number; route: DepartureRoute } | null,
     voteLanding: new Vector3(), voteYaw: 0,
-    hasVoted: false, value: null as string | null, outlier: false, launch: 0, flip: 0,
+    hasVoted: false, value: null as string | null, launch: 0, flip: 0,
     lastSipRound: 0, sipStartedAt: null as number | null,
     setColor(color: number) { chip.color = color; stacks.setColor(color); },
-    drawVote,
   };
 };
 
@@ -148,9 +120,11 @@ export const createPokerRoom3D = (
   viewport: HTMLElement,
   voteStrip: HTMLElement,
   onUnavailable: () => void,
-  onCommand: (action: WorldCommand, value?: string) => void,
+  onCommand: (action: WorldCommand | ArcadeGame | ClubView, value?: string) => void,
   onCameraState: (state: PokerCameraState) => void,
   onDeparture: (names: string[], version: number) => void,
+  initialQuality: PokerQuality = 'auto',
+  initialLighting: PokerLighting = 'local',
 ) => {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
@@ -159,48 +133,50 @@ export const createPokerRoom3D = (
 
   const renderer = new WebGLRenderer({ canvas, context });
   const mobile = matchMedia('(pointer: coarse)').matches;
-  const pixelBudget = mobile ? 4_194_304 : 8_294_400;
+  let quality = initialQuality;
+  let graphics = pokerGraphics(quality, mobile);
   const maxBufferSize: number = context.getParameter(context.MAX_RENDERBUFFER_SIZE);
-  const resolution = createPokerRenderResolution(pixelBudget, maxBufferSize,
-    (w, h, ratio) => renderer.setDrawingBufferSize(w, h, ratio));
+  const resolutionForMode = () => createPokerRenderResolution(graphics.pixels, maxBufferSize,
+    (w, h, ratio) => renderer.setDrawingBufferSize(w, h, ratio), quality === 'auto');
+  let resolution = resolutionForMode();
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   renderer.toneMappingExposure = 1.05;
-  renderer.setClearColor(0x36333b);
+  renderer.setClearColor(0x131520);
   const scene = new Scene();
-  scene.background = new Color(0x36333b);
-  scene.fog = new Fog(0x36333b, 30, 65);
+  scene.background = new Color(0x131520);
+  scene.fog = new Fog(0x131520, 30, 65);
   // Pre-filtered room reflections give metal and painted shells broad highlights.
   // Generated once, with no network assets or per-frame reflection captures.
   const reflectionRoom = new RoomEnvironment();
   const reflectionGenerator = new PMREMGenerator(renderer);
   const reflections = reflectionGenerator.fromScene(reflectionRoom, .06, .1, 100, { size: 64 });
   scene.environment = reflections.texture;
-  scene.environmentIntensity = .35;
+  scene.environmentIntensity = .14;
   reflectionRoom.dispose();
   reflectionGenerator.dispose();
   const camera = new PerspectiveCamera(36, 1, .1, 100);
   camera.position.set(1.6, 8.05, 10.6);
   viewport.append(canvas);
-  const skyLight = new HemisphereLight(0xe2e9f5, 0x9a8166, .9);
+  const skyLight = new HemisphereLight(0xa6c8ff, 0x855640);
   scene.add(skyLight);
-  const key = new DirectionalLight(0xffe2bf, 2.05);
-  key.position.set(2.8, 6.7, -6.1);
+  const key = new DirectionalLight(0x89b8ff);
   key.castShadow = true;
-  key.shadow.mapSize.setScalar(mobile ? 1024 : 2048);
+  key.shadow.mapSize.setScalar(graphics.shadowSize);
   key.shadow.radius = 2;
-  key.shadow.intensity = .65;
-  Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: .5, far: 25 });
-  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.camera.layers.enable(daylightShadowLayer);
+  const fitShadows = (table: number) => {
+    const radius = Math.hypot(roomHalfWidth(table), roomHalfDepth, roomCeilingY) + .1;
+    Object.assign(key.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: .5, far: 32 });
+    key.shadow.camera.updateProjectionMatrix();
+  };
+  fitShadows(baseTableHalfWidth);
   key.shadow.normalBias = .008;
   key.shadow.bias = -.0001;
   scene.add(key);
-  const fill = new DirectionalLight(0xc4d9f6, 1.15);
-  fill.position.set(-3, 4.5, 5);
-  scene.add(fill);
 
   let frame = 0;
   let stopped = false;
@@ -210,27 +186,30 @@ export const createPokerRoom3D = (
   };
 
   const environment = makePokerEnvironment(scene, invalidate);
+  const arcade = createArcadeCamera(camera, environment.arcadeFrames, environment.setArcadeStretch, viewport);
   const pendants = makePendantLights(scene, environment.ceiling);
   const furniture = makePokerFurniture(scene, invalidate);
   const seatFurniture = createSeatFurnitureBatches(scene);
   let seatingChanged = true;
   const chipSet = createTableChips(scene, seatColors);
+  const cardSet = createVoteCards(scene, furniture.cardBack);
+  let cardsDirty = false;
   const dealer = createPokerDealer(scene, furniture.chair, roomCeilingY);
   const seats: ReturnType<typeof makeSeat>[] = [];
   let halfWidth = baseTableHalfWidth;
-  const departureDuration = 1600;
   const sipDuration = 1800;
 
   const clearSeat = (seat: typeof seats[number]) => {
     seatingChanged = true;
     seat.actor.visible = seat.name.object.visible = seat.card.visible = seat.chip.visible = false;
     seat.actor.vacate();
+    cardsDirty = true;
+    seat.shadow.visible = false;
     (seat.name.object.material as MeshBasicMaterial).opacity = 1;
     seat.id = 0;
-    seat.departedAt = null;
+    seat.departure = null;
     seat.hasVoted = false;
     seat.value = null;
-    seat.outlier = false;
     seat.lastSipRound = 0;
     seat.sipStartedAt = null;
   };
@@ -239,18 +218,24 @@ export const createPokerRoom3D = (
     const vacant = seats.find(seat => seat.id === 0);
     if (vacant) return vacant;
     if (seats.length < 32) {
-      const seat = makeSeat(scene, seatColors[0], furniture, chipSet);
+      const seat = makeSeat(scene, seatColors[0], furniture, chipSet, cardSet);
       seats.push(seat);
       return seat;
     }
-    const oldest = seats.filter(seat => seat.departedAt !== null)
-      .sort((a, b) => a.departedAt! - b.departedAt!)[0];
+    const oldest = seats.filter(seat => seat.departure)
+      .sort((a, b) => a.departure!.startedAt - b.departure!.startedAt)[0];
     if (oldest) clearSeat(oldest);
     return oldest;
   };
 
-  const updateDepartureCount = () => {
-    viewport.dataset.leavingPlayerCount = String(seats.filter(seat => seat.departedAt !== null).length);
+  const updateActivity = () => {
+    let leaving = 0, sipping = '';
+    for (const seat of seats) {
+      if (seat.departure) leaving++;
+      if (seat.sipStartedAt !== null) sipping += (sipping ? ',' : '') + seat.id;
+    }
+    if (viewport.dataset.leavingPlayerCount !== String(leaving)) viewport.dataset.leavingPlayerCount = String(leaving);
+    if (viewport.dataset.sippingPlayers !== sipping) viewport.dataset.sippingPlayers = sipping;
   };
   let pot: ReturnType<typeof createPotLayout> | undefined;
   const chips = Array.from({ length: recentChipLimit }, () => {
@@ -271,13 +256,49 @@ export const createPokerRoom3D = (
   let initialSnapshot = true;
   let idleTimer = 0;
   let lastShadowUpdate = -Infinity;
-  let wasMoving = false;
+  let lastFrameAt = 0;
+  let shadowWasMoving = false;
   let cameraMoved = false;
   let previousRound = 0;
   let width = 800, height = 650, trayHeight = 66;
   let localPlayerId = 0;
   let backstageOpen = false;
   let lightsOff = false;
+  let daylight = 0;
+  let lampLevel = 1;
+  const applyLights = () => {
+    // Daylight remains when someone flips the shared switch. At night, leave
+    // enough blue spill from the window for silhouettes and card values.
+    pendants.setIntensity(lampLevel * (1 - .34 * daylight));
+    dealer.setLamp(lampLevel * (1 - .18 * daylight));
+    skyLight.intensity = .26 + .12 * lampLevel + .87 * daylight;
+    key.intensity = .36 + 2.55 * daylight;
+    scene.environmentIntensity = .16 + .06 * lampLevel + .16 * daylight;
+  };
+  let lighting = initialLighting;
+  let currentSky: PokerDaylight;
+  let transition: { from: PokerDaylight; to: PokerDaylight; start: number } | undefined;
+  const applySky = (sky: PokerDaylight) => {
+    currentSky = sky;
+    daylight = sky.daylight;
+    environment.setDaylight(daylight, sky.dusk, sky.azimuth);
+    const warmth = lowSun(sky);
+    skyLight.color.copy(skyTint(0x88adff, 0xd8eaff, 0xffb49a, sky))
+      .lerp(new Color(sky.azimuth > 0 ? 0xffc490 : 0xffe1bf), .72 * warmth);
+    key.color.copy(skyTint(0x83aaff, 0xffedcd, 0xffa363, sky))
+      .lerp(new Color(sky.azimuth > 0 ? 0xffa657 : 0xffcd86), warmth);
+    key.position.copy(windowDirection(sky)).multiplyScalar(16);
+    scene.background = skyTint(0x10121f, 0x444f61, 0x352738, sky);
+    scene.fog!.color.copy(scene.background);
+    applyLights();
+  };
+  const syncSky = (sky: PokerDaylight) => {
+    transition = undefined;
+    applySky(sky);
+    renderer.shadowMap.needsUpdate = true;
+    invalidate();
+  };
+  let stopClock = followPokerDaylight(syncSky, lighting);
   let cleanerVisitId: number | undefined;
   let cleanerEndsAt = 0;
   let flameEventId: number | undefined;
@@ -285,6 +306,8 @@ export const createPokerRoom3D = (
   let flameFrameAt = 0;
   let flameEndsAt = 0;
   const avatarFlames = createPokerAvatarFlames();
+  let confetti: ReturnType<typeof createConfetti> | undefined;
+  let confettiId: number | undefined;
   const clearAvatarFlames = () => {
     avatarFlames.stop();
     avatarFlames.group.removeFromParent();
@@ -305,11 +328,17 @@ export const createPokerRoom3D = (
     spider.jump(performance.now());
     invalidate();
   };
+  const club = createPokerClub(camera, environment, open => onCommand('cabinet', open ? 'open' : 'close'), onCommand);
   const pick = createPropPicker(scene, camera, [
-    { mesh: environment.secretLever, title: 'secret lever', activate: () => onCommand('backstage') },
-    { mesh: environment.lightSwitch, title: 'Light switch', activate: () => onCommand('lights') },
-    { mesh: environment.windowPane, title: 'Knock twice on the window', doubleTap: true, activate: () => onCommand('window-cleaner') },
-    { mesh: spider.target, title: 'Touch the spider', activate: touchSpider },
+    ...club.props,
+    ...arcadeGames.map(({ id }) => ({
+      mesh: environment.arcadeFrames[id], activate: () => onCommand(id),
+    })),
+    ...dealer.screens.map(mesh => ({ mesh, doubleTap: true, activate: () => onCommand('confetti') })),
+    { mesh: environment.secretLever, activate: () => onCommand('backstage') },
+    { mesh: environment.lightSwitch, activate: () => onCommand('lights') },
+    { mesh: environment.windowPane, doubleTap: true, activate: () => onCommand('window-cleaner') },
+    { mesh: spider.target, activate: touchSpider },
   ]);
   const releasePropPointer = bindPropPointer(canvas, (x, y) => {
     if (commandsPending) return null;
@@ -328,6 +357,56 @@ export const createPokerRoom3D = (
     }
   };
 
+  let requestedWidth = halfWidth;
+  let onlyEndSeats = true;
+  const fitTable = (nextWidth: number, now: number) => {
+    if (nextWidth !== halfWidth) {
+      const extension = nextWidth - halfWidth;
+      halfWidth = nextWidth;
+      seatingChanged = true;
+      cardsDirty = true;
+      chipsDirty = true;
+      renderer.shadowMap.needsUpdate = true;
+      furniture.setHalfWidth(halfWidth);
+      environment.setHalfWidth(halfWidth);
+      pendants.fit(halfWidth);
+      fitShadows(halfWidth);
+      for (const seat of seats) {
+        if (!seat.id) continue;
+        const { departure, actor, slot } = seat;
+        if (!departure) {
+          positionSeat(actor, slot, halfWidth);
+          if (seat.id === localPlayerId && slot < 2) cameraInput.setSeat(actor.getEye());
+          continue;
+        }
+        // A new leaf moves the end chairs. Walkers still rounding that end
+        // take the longer aisle at the same stride, without restarting.
+        const { route, startedAt } = departure;
+        const pose = route.sample(route.progress(now - startedAt));
+        const worldZ = actor.position.z + pose.z * Math.cos(actor.rotation.y) - pose.x * Math.sin(actor.rotation.y);
+        if (worldZ > 1.55 || actor.position.z > 0) continue;
+        positionSeat(actor, slot, halfWidth);
+        const wider = createDepartureRoute(actor, halfWidth, roomHalfDepth);
+        if (worldZ > -1.35 && pose.distance > .6 && slot >= 2)
+          departure.startedAt -= route.travelMs(extension);
+        departure.route = wider;
+      }
+    }
+    cameraInput.resize(width, height, trayHeight, 12, halfWidth, onlyEndSeats);
+  };
+
+  const alignLabel = (seat: typeof seats[number]) => {
+    const label = seat.name.object;
+    if (!label.visible) return;
+    seat.actor.placeName(label.position);
+    label.quaternion.copy(camera.quaternion);
+    // Keep distant names legible while leaving room between adjacent seats.
+    const pixelsPerMetre = height * camera.projectionMatrix.elements[5] / (2 * camera.position.distanceTo(label.position));
+    const scale = MathUtils.clamp(26 / (.14 * pixelsPerMetre), 1, 1.48);
+    label.scale.setScalar(scale);
+    label.position.y += (scale - 1) * .075;
+  };
+
   const draw = (now: number) => {
     frame = 0;
     window.clearTimeout(idleTimer);
@@ -337,19 +416,51 @@ export const createPokerRoom3D = (
       flameFrameAt = now;
     }
     const flamesMoving = flamingPlayer !== 0 && !motion.matches;
-    let moving = false, chipMoving = false;
+    const confettiTime = confetti?.update(now, motion.matches) ?? Infinity;
+    const effectsMoving = flamesMoving || (Number.isFinite(confettiTime) && !motion.matches);
+    let moving = false, chipMoving = false, cardMoving = false, activityChanged = false;
+    if (transition) {
+      const { from, to, start } = transition;
+      const t = motion.matches ? 1 : MathUtils.smoothstep(now - start, 0, 360);
+      applySky({
+        daylight: MathUtils.lerp(from.daylight, to.daylight, t),
+        dusk: MathUtils.lerp(from.dusk, to.dusk, t),
+        azimuth: MathUtils.lerp(from.azimuth, to.azimuth, t),
+      });
+      if (t === 1) transition = undefined;
+      else moving = true;
+      if (t === 1 || now - lastShadowUpdate >= graphics.shadowInterval) renderer.shadowMap.needsUpdate = true;
+    }
+    const target = lightsOff ? 0 : 1;
+    if (lampLevel !== target) {
+      lampLevel = motion.matches || Math.abs(target - lampLevel) < .01
+        ? target : MathUtils.damp(lampLevel, target, 16, Math.min(.09, Math.max(0, now - lastFrameAt) / 1000));
+      applyLights();
+      moving ||= lampLevel !== target;
+    }
+    lastFrameAt = now;
+    // Keep the aisle and table under the departing players until the last
+    // one clears the door, even when the final occupied extension empties.
+    if (requestedWidth < halfWidth && !seats.some(seat => seat.departure)) fitTable(requestedWidth, now);
+    const turning = cameraInput.advanceCamera(now, motion.matches);
     for (const seat of seats) {
       if (!seat.id) continue;
-      if (seat.departedAt !== null) {
-        const progress = motion.matches ? 1 : Math.min(1, (now - seat.departedAt) / departureDuration);
+      if (seat.departure) {
+        const { startedAt, route } = seat.departure;
+        const progress = motion.matches ? 1 : route.progress(now - startedAt);
         if (progress >= 1) {
           clearSeat(seat);
+          activityChanged = true;
+          if (requestedWidth < halfWidth) moving = true;
           continue;
         }
-        seat.actor.setDeparture(progress);
-        seat.actor.placeName(seat.name.object.position);
-        seat.name.object.quaternion.copy(camera.quaternion);
-        (seat.name.object.material as MeshBasicMaterial).opacity = 1 - MathUtils.smoothstep(progress, .72, 1);
+        const pose = route.sample(progress);
+        seat.actor.setDeparture(progress, pose);
+        seat.shadow.visible = true;
+        seat.shadow.position.set(pose.x, .003, pose.z);
+        seat.shadow.material.opacity = MathUtils.smoothstep(progress, .12, .26) * pose.fade;
+        alignLabel(seat);
+        (seat.name.object.material as MeshBasicMaterial).opacity = pose.fade;
         moving = true;
         continue;
       }
@@ -357,13 +468,15 @@ export const createPokerRoom3D = (
       if (seat.sipStartedAt !== null) {
         const progress = motion.matches ? 1 : MathUtils.clamp((now - seat.sipStartedAt) / sipDuration, 0, 1);
         seat.actor.setSip(progress);
-        if (progress === 1) seat.sipStartedAt = null;
+        if (progress === 1) {
+          seat.sipStartedAt = null;
+          activityChanged = true;
+        }
         else moving = true;
       }
-      seat.actor.placeName(seat.name.object.position);
-      seat.name.object.quaternion.copy(camera.quaternion);
+      alignLabel(seat);
       if (chipsDirty) {
-        const progress = !seat.hasVoted ? 0 : motion.matches ? 1 : Math.min(1, (now - seat.launch) / 620);
+        const progress = !seat.hasVoted ? 0 : motion.matches ? 1 : MathUtils.clamp((now - seat.launch) / 620, 0, 1);
         if (progress < 1) {
           seat.stacks.object.localToWorld(seat.chip.position.set(0, personalPileTop + chipThickness / 2, 0));
           if (seat.hasVoted) {
@@ -377,25 +490,31 @@ export const createPokerRoom3D = (
           seat.chip.rotation.set(0, seat.voteYaw, 0, 'YXZ');
         }
       }
-      if (seat.card.visible) {
-        const progress = seat.value === null ? 0 : motion.matches ? 1 : Math.min(1, (now - seat.flip) / 440);
+      if (cardsDirty && seat.card.visible) {
+        const progress = seat.value === null ? 0 : motion.matches ? 1 : MathUtils.clamp((now - seat.flip) / 440, 0, 1);
         seat.actor.localToWorld(seat.card.position.set(seatCard.x, 0, seatCard.z));
         seat.card.position.y = feltHeight + cardThickness / 2 + .0006 + Math.sin(progress * Math.PI) * (cardLength / 2 + .012);
         seat.card.rotation.y = seat.actor.rotation.y + Math.PI;
         seat.card.rotation.x = (.5 - progress) * Math.PI;
-        moving ||= seat.value !== null && progress < 1;
+        cardMoving ||= seat.value !== null && progress < 1;
       }
     }
-    updateDepartureCount();
-    viewport.dataset.sippingPlayers = seats.filter(seat => seat.sipStartedAt !== null).map(seat => seat.id).join(',');
+    if (activityChanged) updateActivity();
+    if (cardsDirty) {
+      cardSet.update();
+      cardsDirty = cardMoving;
+      moving ||= cardMoving;
+    }
     if (chipsDirty) {
       for (const chip of chips) {
         if (!chip.object.visible) continue;
-        const progress = motion.matches ? 1 : Math.min(1, (now - chip.launch) / 850);
+        const progress = motion.matches ? 1 : MathUtils.clamp((now - chip.launch) / 850, 0, 1);
         if (progress < 1) {
-          chip.object.position.lerpVectors(chip.start, chip.end, progress);
-          chip.object.position.y += Math.sin(progress * Math.PI) * .30;
-          chip.object.rotation.set(progress * (Math.PI * 4 + chip.tilt), chip.yaw, 0);
+          const flight = Math.min(1, progress / .84);
+          const bounce = Math.max(0, (progress - .84) / .16);
+          chip.object.position.lerpVectors(chip.start, chip.end, flight);
+          chip.object.position.y += 4 * (.30 * flight * (1 - flight) + .011 * bounce * (1 - bounce));
+          chip.object.rotation.set(flight * (Math.PI * 4 + chip.tilt), chip.yaw, 0);
           chipMoving = true;
         } else {
           chip.object.position.copy(chip.end);
@@ -407,31 +526,38 @@ export const createPokerRoom3D = (
     }
     moving ||= chipMoving;
 
-    const turning = cameraInput.advanceCamera(now, motion.matches);
-    const doorMoving = environment.update(camera, now);
+    const renderCamera = club.update(now, motion.matches, width, height)
+      ?? arcade.update(now, motion.matches, width, height);
+    const doorMoving = environment.update(renderCamera, now);
     const spiderMoving = spider.update(now, camera, cameraInput.firstPerson, motion.matches);
     const cleanerVisiting = environment.updateWindowCleaner(now, motion.matches);
-    if (seatingChanged) seatFurniture.place(seats.filter(seat => seat.id).map(seat => seat.actor));
+    if (seatingChanged) {
+      seatFurniture.place(seats.filter(seat => seat.id && !seat.departure).map(seat => seat.actor));
+      renderer.shadowMap.needsUpdate = true;
+    }
     if (seatingChanged || turning || cameraMoved) seatFurniture.updateView(camera, cameraInput.firstPerson);
     seatingChanged = false;
-    const scoreboardPageIn = dealer.faceCamera(camera, now, environment.ceiling.visible);
-    moving ||= turning || doorMoving || spiderMoving || (cleanerVisiting && !motion.matches);
-    resolution.frame(now, moving || cameraMoved || flamesMoving);
+    const scoreboardPageIn = dealer.tick(now, environment.ceiling.visible);
+    moving ||= club.moving || arcade.moving || turning || doorMoving || spiderMoving || (cleanerVisiting && !motion.matches);
+    resolution.frame(now, moving || cameraMoved || effectsMoving);
     cameraMoved = false;
     renderer.setViewport(0, 0, width, height);
-    // Static furniture and small idle gestures can reuse their shadow map.
-    if (now - lastShadowUpdate >= (moving ? 90 : 800) || (wasMoving && !moving))
+    // A zoom, chip toss or scoreboard change can reuse the cached depth map.
+    // Redraw at the end of a pose even when the last step was throttled.
+    const shadowMoving = club.turning || doorMoving || seats.some(seat => seat.departure || seat.sipStartedAt !== null);
+    if ((shadowMoving && now - lastShadowUpdate >= graphics.shadowInterval) ||
+        (shadowWasMoving && !shadowMoving) || (!motion.matches && now - lastShadowUpdate >= 1800))
       renderer.shadowMap.needsUpdate = true;
     if (renderer.shadowMap.needsUpdate) lastShadowUpdate = now;
-    wasMoving = moving;
-    renderer.render(scene, camera);
-    if (moving || flamesMoving) invalidate();
-    else if (!motion.matches && seats.some(seat => seat.id !== 0))
-      idleTimer = window.setTimeout(invalidate, 1000 / 16);
+    shadowWasMoving = shadowMoving;
+    renderer.render(scene, renderCamera);
+    if (moving || effectsMoving) invalidate();
+    else if (renderCamera === camera && !motion.matches && seats.some(seat => seat.id !== 0))
+      idleTimer = window.setTimeout(invalidate, 1000 / graphics.idleFps);
     else if (resolution.needsRestFrame)
       idleTimer = window.setTimeout(invalidate, 360);
     else {
-      const nextWake = Math.min(scoreboardPageIn, cleanerVisiting ? Math.max(1, cleanerEndsAt - now) : Infinity,
+      const nextWake = Math.min(scoreboardPageIn, confettiTime, cleanerVisiting ? Math.max(1, cleanerEndsAt - now) : Infinity,
         flamingPlayer ? Math.max(1, flameEndsAt - now) : Infinity);
       if (Number.isFinite(nextWake)) idleTimer = window.setTimeout(invalidate, Math.ceil(nextWake));
     }
@@ -441,14 +567,17 @@ export const createPokerRoom3D = (
   const fitCanvas = () => {
     const w = viewport.clientWidth, h = viewport.clientHeight;
     if (!w || !h) return;
-    if (!resolution.resize(w, h, window.devicePixelRatio || 1)) return;
+    const changed = resolution.resize(w, h, Math.min(graphics.dpr, window.devicePixelRatio || 1));
+    const tray = h - voteStrip.offsetTop;
+    if (!changed && trayHeight === tray) return;
     width = w; height = h;
-    trayHeight = viewport.clientHeight - voteStrip.offsetTop;
+    trayHeight = tray;
     cameraInput.resize(width, height, trayHeight, 12, halfWidth);
     invalidate();
   };
   const resize = new ResizeObserver(fitCanvas);
   resize.observe(viewport);
+  resize.observe(voteStrip);
   window.addEventListener('resize', fitCanvas);
   const visibility = new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting;
@@ -464,46 +593,74 @@ export const createPokerRoom3D = (
   canvas.addEventListener('webglcontextlost', onUnavailable);
 
   return {
+    tapPillow: club.tap,
+    focusClub(view: ClubView | null, fridgeUnlocked: boolean) {
+      club.focus(view, fridgeUnlocked, performance.now());
+      renderer.shadowMap.needsUpdate = true;
+      invalidate();
+    },
+    focusArcade(game: ArcadeGame | null) {
+      arcade.focus(game, performance.now());
+      invalidate();
+    },
+    setLighting(next: PokerLighting) {
+      if (next === lighting) return;
+      lighting = next;
+      stopClock();
+      let first = true;
+      stopClock = followPokerDaylight(sky => {
+        if (first && currentSky && !motion.matches) {
+          transition = { from: currentSky, to: sky, start: performance.now() };
+          invalidate();
+        } else syncSky(sky);
+        first = false;
+      }, lighting);
+    },
+    setQuality(next: PokerQuality) {
+      if (quality === next) return;
+      quality = next;
+      graphics = pokerGraphics(quality, mobile);
+      if (key.shadow.mapSize.x !== graphics.shadowSize) {
+        key.shadow.mapSize.setScalar(graphics.shadowSize);
+        key.shadow.map?.dispose();
+        key.shadow.map = null;
+        renderer.shadowMap.needsUpdate = true;
+      }
+      resolution = resolutionForMode();
+      fitCanvas();
+    },
     update(room: RoomState, pending: boolean) {
       commandsPending = pending;
       if (room === lastRoom) return;
       lastRoom = room;
+      environment.setArcadeBoard(wallMatch(room.ticTacToe, room.playerId)?.board ?? null);
       const results = getDealerResults(room);
       const now = performance.now();
       const layout = pot ??= createPotLayout(room.code);
       localPlayerId = room.playerId;
       if (room.round !== previousRound) {
         previousRound = room.round;
-        seats.forEach(seat => { seat.hasVoted = false; });
+        seats.forEach(seat => { seat.hasVoted = false; seat.value = null; });
+        chipsDirty = cardsDirty = true;
       }
       const count = Math.min(32, room.players.length);
       viewport.dataset.playerCount = String(count);
       const players = room.players.slice(0, count);
       const activeIds = new Set(players.map(player => player.id));
       const slots = players.map((player, index) => player.seatIndex ?? index);
-      const nextWidth = tableHalfWidth(Math.max(-1, ...slots));
-      if (nextWidth !== halfWidth) {
-        seatingChanged = true;
-        halfWidth = nextWidth;
-        furniture.setHalfWidth(halfWidth);
-        environment.setHalfWidth(halfWidth);
-        pendants.fit(halfWidth);
-        const shadowWidth = Math.max(6, halfWidth + 1.1);
-        key.shadow.camera.left = -shadowWidth;
-        key.shadow.camera.right = shadowWidth;
-        key.shadow.camera.updateProjectionMatrix();
-      }
-      cameraInput.resize(width, height, trayHeight, 12, halfWidth, slots.every(slot => slot < 2));
+      requestedWidth = tableHalfWidth(Math.max(-1, ...slots));
+      onlyEndSeats = slots.every(slot => slot < 2);
+      fitTable(Math.max(requestedWidth, halfWidth), now);
       const departures: string[] = [];
       for (const seat of seats) {
         if (!seat.id || activeIds.has(seat.id)) continue;
         // A new arrival may reclaim a chair before its departure animation has finished.
         if (slots.includes(seat.slot)) {
-          if (seat.departedAt === null) departures.push(seat.lastName);
+          if (!seat.departure) departures.push(seat.lastName);
           clearSeat(seat);
           continue;
         }
-        if (seat.departedAt !== null) continue;
+        if (seat.departure) continue;
         departures.push(seat.lastName);
         seat.card.visible = seat.chip.visible = seat.stacks.object.visible = false;
         seat.sipStartedAt = null;
@@ -511,7 +668,8 @@ export const createPokerRoom3D = (
         seat.value = null;
         if (motion.matches) clearSeat(seat);
         else {
-          seat.departedAt = now;
+          seatingChanged = true;
+          seat.departure = { startedAt: now, route: createDepartureRoute(seat.actor, halfWidth, roomHalfDepth) };
           seat.name.paint(seat.lastName, 'LEFT THE ROOM');
         }
       }
@@ -524,9 +682,11 @@ export const createPokerRoom3D = (
           seat.actor.name = 'Player ' + player.id;
           seat.setColor(seatColors[(player.id - 1) % seatColors.length]);
           seat.id = player.id;
-        } else if (seat.departedAt !== null) {
-          seat.departedAt = null;
+        } else if (seat.departure) {
+          seatingChanged = true;
+          seat.departure = null;
           seat.actor.setDeparture(0);
+          seat.shadow.visible = false;
           (seat.name.object.material as MeshBasicMaterial).opacity = 1;
         }
         seat.actor.visible = seat.name.object.visible = true;
@@ -536,7 +696,7 @@ export const createPokerRoom3D = (
         setLanding(seat.voteLanding, votePose);
         seat.voteYaw = votePose.yaw;
         positionSeat(seat.actor, seat.slot, halfWidth);
-        seat.actor.dress(player.appearance ?? defaultPreviewAppearance);
+        if (seat.actor.dress(player.appearance ?? defaultPreviewAppearance)) renderer.shadowMap.needsUpdate = true;
         // The opening room snapshot is a baseline. Subsequent polls can
         // include a player who joined and voted in the same interval.
         const sipRound = player.lastSipRound ?? (player.hasVoted ? room.round : seat.lastSipRound);
@@ -545,26 +705,27 @@ export const createPokerRoom3D = (
         if (player.hasVoted && !seat.hasVoted) seat.launch = initialSnapshot ? now - 620 : now;
         const value = room.revealed && player.hasVoted ? player.vote : null;
         const outlier = value !== null && results?.outlierCards.has(value) === true;
-        if (value !== null && (value !== seat.value || outlier !== seat.outlier)) {
-          seat.drawVote(value, outlier);
-          if (value !== seat.value) seat.flip = initialSnapshot ? now - 440 : now;
-        }
+        if (player.hasVoted !== seat.hasVoted) chipsDirty = cardsDirty = true;
+        const previousPrint = seat.card.print;
+        cardSet.print(seat.card, value, outlier);
+        if (previousPrint !== seat.card.print) cardsDirty = true;
+        if (value !== null && value !== seat.value) seat.flip = initialSnapshot ? now - 440 : now;
         seat.id = player.id;
         seat.lastName = player.name;
         seat.hasVoted = seat.card.visible = player.hasVoted;
         seat.stacks.object.visible = seat.chip.visible = true;
         seat.value = value;
-        seat.outlier = outlier;
         const own = player.id === room.playerId;
         seat.name.paint(player.name,
           [outlier && 'Outlier', own && 'You', player.id === room.hostId && 'Host',
             value ?? (player.hasVoted ? 'Ready' : 'Thinking')].filter(Boolean).join(' · '),
-          outlier ? 'outlier' : own ? 'self' : 'normal');
+          outlier ? 'outlier' : own ? 'self' : 'normal', player.hasVoted);
       });
-      updateDepartureCount();
-      const ownSeat = seats.find(seat => seat.id === localPlayerId && seat.departedAt === null);
+      updateActivity();
+      const ownSeat = seats.find(seat => seat.id === localPlayerId && !seat.departure);
+      club.sync(!!room.cabinetOpen, initialSnapshot, now);
       const ownEye = ownSeat?.actor.getEye() ?? null;
-      const peer = count === 2 ? seats.find(seat => seat.id && seat.id !== localPlayerId && seat.departedAt === null) : null;
+      const peer = count === 2 ? seats.find(seat => seat.id && seat.id !== localPlayerId && !seat.departure) : null;
       const focus = dealer.eye.clone();
       const peerEye = peer?.actor.getEye();
       if (peerEye) focus.lerp(peerEye, .68);
@@ -579,13 +740,18 @@ export const createPokerRoom3D = (
       const off = room.lightsOff === true;
       if (initialSnapshot || off !== lightsOff) {
         lightsOff = off;
-        pendants.setOff(off);
+        if (initialSnapshot || motion.matches) lampLevel = off ? 0 : 1;
         environment.setSwitchOff(off);
-        // The window still admits daylight when the practical lamps are off.
-        skyLight.intensity = off ? .25 : .9;
-        key.intensity = off ? .25 : 2.05;
-        fill.intensity = off ? .14 : 1.15;
-        scene.environmentIntensity = off ? .14 : .35;
+        applyLights();
+      }
+      const burst = room.confetti;
+      if (burst && burst.id !== confettiId) {
+        confettiId = burst.id;
+        if (!confetti) {
+          confetti = createConfetti();
+          scene.add(confetti.mesh);
+        }
+        confetti.start((burst.receivedAt ?? now) - burst.elapsedMs);
       }
       const visit = room.windowCleaner;
       if (visit && visit.id !== cleanerVisitId) {
@@ -598,7 +764,7 @@ export const createPokerRoom3D = (
       if (flamingPlayer && (!flames || !activeIds.has(flamingPlayer))) clearAvatarFlames();
       if (flames && flames.id !== flameEventId) {
         flameEventId = flames.id;
-        const target = seats.find(seat => seat.id === flames.playerId && seat.departedAt === null);
+        const target = seats.find(seat => seat.id === flames.playerId && !seat.departure);
         const age = avatarFlamesAge(flames, now);
         if (target && age < pokerAvatarFlameDurationMs) {
           target.actor.add(avatarFlames.group);
@@ -613,6 +779,7 @@ export const createPokerRoom3D = (
       if (initialSnapshot || open !== backstageOpen) {
         backstageOpen = open;
         environment.setBackstageOpen(open, now, initialSnapshot || motion.matches);
+        renderer.shadowMap.needsUpdate = true;
       }
       syncPlayerView();
 
@@ -620,20 +787,25 @@ export const createPokerRoom3D = (
       const archived = Math.max(0, (room.chipTossCount ?? 0) - events.length);
       const retained = new Set(events.map(event => event.id));
       for (const chip of chips) {
-        if (!retained.has(chip.id)) { chip.id = 0; chip.object.visible = false; }
+        if (chip.id && !retained.has(chip.id)) {
+          chip.id = 0;
+          chip.object.visible = false;
+          chipsDirty = true;
+        }
       }
       for (const event of events) {
         const present = chips.find(chip => chip.id === event.id);
         const chip = present ?? chips.find(item => !item.id);
         if (!chip) break;
         if (present) continue;
+        chipsDirty = true;
         const pose = layout.toss(event.id);
         setLanding(chip.end, pose);
         chip.yaw = pose.yaw;
         chip.tilt = pose.tilt;
         chip.id = event.id;
         chip.object.visible = true;
-        const source = seats.find(seat => seat.id === event.playerId && seat.departedAt === null);
+        const source = seats.find(seat => seat.id === event.playerId && !seat.departure);
         if (source) source.stacks.object.localToWorld(chip.start.set(0,
           personalPileTop + chipThickness / 2 + (source.hasVoted ? 0 : chipThickness), 0));
         else chip.start.copy(chip.end);
@@ -655,8 +827,7 @@ export const createPokerRoom3D = (
       bankLabel.paint(format.format(room.chipTossCount ?? 0), 'IN THE POT');
       highestChip = Math.max(highestChip, room.chipTossCount ?? 0);
       initialSnapshot = false;
-      chipsDirty = true;
-      renderer.shadowMap.needsUpdate = true;
+      if (seatingChanged) chipsDirty = cardsDirty = true;
       dealer.update(room, results);
       if (departures.length) onDeparture(departures, room.version);
       invalidate();
@@ -673,6 +844,7 @@ export const createPokerRoom3D = (
     resetView() { cameraInput.resetView(); },
     dispose() {
       stopped = true;
+      stopClock();
       cancelAnimationFrame(frame);
       window.clearTimeout(idleTimer);
       resize.disconnect();
@@ -685,9 +857,11 @@ export const createPokerRoom3D = (
       spider.dispose();
       cameraInput.dispose();
       avatarFlames.dispose();
+      confetti?.dispose();
       seatFurniture.dispose();
       dealer.dispose();
       chipSet.dispose();
+      cardSet.dispose();
       for (const seat of seats) seat.actor.vacate();
       environment.dispose();
       releaseMeshes(scene);

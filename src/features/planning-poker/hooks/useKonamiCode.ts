@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 const code = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
 const editable = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="dialog"]';
 
-export const useKonamiCode = (enabled: boolean, onMatch: () => void) => {
+export const useRoomCode = (code: readonly string[], enabled: boolean, onMatch: () => void) => {
   const match = useRef(onMatch);
   match.current = onMatch;
 
@@ -37,5 +37,7 @@ export const useKonamiCode = (enabled: boolean, onMatch: () => void) => {
       document.removeEventListener('keydown', handleKey, true);
       window.removeEventListener('blur', reset);
     };
-  }, [enabled]);
+  }, [enabled, code]);
 };
+
+export const useKonamiCode = (enabled: boolean, onMatch: () => void) => useRoomCode(code, enabled, onMatch);

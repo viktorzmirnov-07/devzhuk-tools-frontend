@@ -2,14 +2,16 @@ import {
   BoxGeometry, CanvasTexture, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector2, Vector3,
 } from 'three';
-import type { Material } from 'three';
+import type { Color, Material } from 'three';
 import { createPreviewAvatar } from '../avatars/pokerPreviewAvatar';
 import { guestPreviewAppearance } from '../../model/pokerPreviewAppearance';
 import { Sculpture, type Point } from '../avatars/pokerPreviewAccessories';
 
 export const windowCleanerDuration = 7200;
 
-const makeCleaner = (aperture: Group, halfSize: Vector2) => {
+type ExteriorLight = { ambient: Color; sun: Color; sunDirection: Vector3 };
+
+const makeCleaner = (aperture: Group, halfSize: Vector2, light: ExteriorLight) => {
   const lift = new Group();
   lift.name = 'Window washer lift';
   const actor = createPreviewAvatar({
@@ -55,6 +57,7 @@ const makeCleaner = (aperture: Group, halfSize: Vector2) => {
   for (const x of [-.84, .84]) {
     box([x, .91, 0], [.034, .034, .70], steel);
     box([x, .65, .03], [.17, .27, .25], safety);
+    for (const y of [.59, .65, .71]) box([x, y, .158], [.11, .024, .005], rubber, [0, 0, -.32]);
     post([x, 3.3, 0], .009, 5.55, steel);
     post([x + .055, 3.3, -.06], .005, 5.55, metal);
   }
@@ -64,6 +67,7 @@ const makeCleaner = (aperture: Group, halfSize: Vector2) => {
   // The squeegee and estimate card meet the standing rig's curled fingers.
   const hand = grip('R');
   post([hand.x, hand.y + .05, hand.z], .018, .22, '#2e7b76');
+  post([hand.x, hand.y + .135, hand.z], .021, .023, safety);
   box([hand.x, hand.y + .16, hand.z], [.36, .033, .034], metal, [0, 0, -.08]);
   box([hand.x, hand.y + .184, hand.z], [.38, .025, .018], rubber, [0, 0, -.08]);
   unitBox.dispose(); unitTube.dispose();
@@ -73,9 +77,10 @@ const makeCleaner = (aperture: Group, halfSize: Vector2) => {
   const canvas = document.createElement('canvas'); canvas.width = 192; canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#fff5d9'; ctx.beginPath(); ctx.roundRect(1, 1, 190, 254, 14); ctx.fill();
-  ctx.strokeStyle = '#376366'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(9, 9, 174, 238, 9); ctx.stroke();
-  ctx.fillStyle = '#214e53'; ctx.font = 'bold 152px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('?', 96, 131); ctx.font = 'bold 28px serif'; ctx.fillText('♠', 30, 34); ctx.fillText('♠', 162, 221);
+  ctx.strokeStyle = '#376366'; ctx.lineWidth = 6; ctx.beginPath(); ctx.roundRect(9, 9, 174, 238, 9); ctx.stroke();
+  ctx.fillStyle = '#163d40'; ctx.font = '900 174px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('?', 96, 131); ctx.font = 'bold 31px serif'; ctx.fillText('♠', 30, 34);
+  ctx.translate(162, 221); ctx.rotate(Math.PI); ctx.fillText('♠', 0, 0);
   const print = new CanvasTexture(canvas); print.colorSpace = SRGBColorSpace; print.anisotropy = 4;
   const card = new Mesh(new PlaneGeometry(.32, .43).translate(.105, -.155, .022),
     new MeshBasicMaterial({ map: print, alphaTest: .45, toneMapped: false }));
@@ -102,6 +107,9 @@ const makeCleaner = (aperture: Group, halfSize: Vector2) => {
     material.onBeforeCompile = shader => {
       shader.uniforms.windowFromWorld = { value: windowFromWorld };
       shader.uniforms.windowHalfSize = { value: halfSize };
+      shader.uniforms.cityAmbient = { value: light.ambient };
+      shader.uniforms.citySun = { value: light.sun };
+      shader.uniforms.citySunDirection = { value: light.sunDirection };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
         uniform mat4 windowFromWorld;
         varying vec3 panePoint, paneEye;`)
@@ -110,6 +118,7 @@ const makeCleaner = (aperture: Group, halfSize: Vector2) => {
           paneEye = (windowFromWorld * vec4(cameraPosition, 1.)).xyz;`);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform vec2 windowHalfSize;
+        uniform vec3 cityAmbient, citySun, citySunDirection;
         varying vec3 panePoint, paneEye;`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           vec3 toPane = panePoint - paneEye;
@@ -117,8 +126,10 @@ const makeCleaner = (aperture: Group, halfSize: Vector2) => {
           if (any(greaterThan(abs(paneEye.xy - toPane.xy * paneEye.z / toPane.z), windowHalfSize))) discard;`);
       if (lit) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec3 n = inverseTransformDirection(normal, viewMatrix);
-        float sunlight = max(dot(n,normalize(vec3(-.58,.78,.38))),0.);
-        outgoingLight = diffuseColor.rgb * (vec3(.72,.78,.84) + vec3(.55,.39,.23) * sunlight);
+        float sunlight = max(dot(n,citySunDirection),0.);
+        // Warm light from the lounge keeps his expression readable after dark.
+        vec3 spill = vec3(.36,.265,.17) * max(n.z,0.);
+        outgoingLight = diffuseColor.rgb * (cityAmbient + citySun * sunlight + spill);
         #include <opaque_fragment>`);
     };
     material.toneMapped = false;
@@ -126,6 +137,7 @@ const makeCleaner = (aperture: Group, halfSize: Vector2) => {
   return {
     lift,
     pose(elapsed: number, reduced: boolean) {
+      actor.setIdle(reduced ? null : elapsed, 4);
       const height = reduced ? 1 : MathUtils.smoothstep(elapsed, 0, 1800) * (1 - MathUtils.smoothstep(elapsed, 4850, windowCleanerDuration));
       lift.position.y = parkedY - (1 - height) * 3.3 * scale;
       const reveal = reduced ? 1 : MathUtils.smoothstep(elapsed, 1400, 2300) * (1 - MathUtils.smoothstep(elapsed, 4750, 5400));
@@ -140,7 +152,7 @@ const makeCleaner = (aperture: Group, halfSize: Vector2) => {
   };
 };
 
-export const windowCleanerVisit = (aperture: Group, halfSize: Vector2) => {
+export const windowCleanerVisit = (aperture: Group, halfSize: Vector2, light: ExteriorLight) => {
   let cleaner: ReturnType<typeof makeCleaner> | undefined, start: number | null = null;
   return {
     play(startedAt: number) { start = startedAt; },
@@ -152,7 +164,7 @@ export const windowCleanerVisit = (aperture: Group, halfSize: Vector2) => {
         cleaner?.lift.removeFromParent();
         return false;
       }
-      cleaner ??= makeCleaner(aperture, halfSize);
+      cleaner ??= makeCleaner(aperture, halfSize, light);
       if (!cleaner.lift.parent) aperture.add(cleaner.lift);
       cleaner.pose(elapsed, reducedMotion);
       return true;

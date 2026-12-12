@@ -167,6 +167,18 @@ export const makeGarmentDetails = (garment: Garment, outfit: string, material: M
     panel([[0,.072],[-.007,.050],[0,.032],[.007,.050]], edge);
     button(0,.072,hardware,.005);
     seam([[-.10,.104],[-.07,.091],[0,.082],[.07,.091],[.10,.104]], .0019, piping, .003, true);
+  } else if (garment === 'turtleneck') {
+    // Measure the collar from the chest socket. Keep the rollover below
+    // the jaw so the player's chin can move freely during a sip.
+    const centre: Point = [0, 0, .010], oval: Point = [1, 1, .88];
+    s.profile([[.091,.119],[.089,.134],[.073,.155],[.065,.169],[.061,.172]], outfit, centre, oval);
+    s.profile([[.067,.151],[.073,.157],[.069,.177],[.065,.182],[.046,.181],[.043,.171]],
+      highlight, centre, oval);
+    s.profile([[.071,.150],[.073,.153],[.073,.156]], edge, centre, oval);
+    for (const side of [-1, 1]) {
+      seam([[side*.060,.140],[side*.100,.092],[side*.126,.039],[side*.137,.015]], .002, piping);
+      seam([[side*.060,.138],[side*.105,.097],[side*.135,.060]], .002, piping, .004, true);
+    }
   } else if (garment === 'cardigan') {
     for (const side of [-1, 1]) {
       const cord: PatternPoint[] = [[side*.066,.118],[side*.055,.089],[side*.040,.059],[side*.024,.028],[side*.006,0]];
@@ -196,6 +208,15 @@ export const makeGarmentDetails = (garment: Garment, outfit: string, material: M
       s.oval(point([x-side*.007,y-.004], .011), [.0038,.0067,.0029], '#917b5b');
       seam([[side*.083,-.139],[side*.103,-.166],[side*.106,-.202]], .0024, piping, .004);
     }
+  } else if (garment === 'henley') {
+    const neck: PatternPoint[] = [[-.082,.161],[-.064,.140],[-.030,.124],[0,.120],[.030,.124],[.064,.140],[.082,.161]];
+    seam(neck, .006, edge, .005);
+    seam(neck.map(([x, y]) => [x, y - .005]), .0016, highlight, .009);
+    placket(.120, .014, piping, .013);
+    panel([[-.011,.123],[.011,.123],[0,.093]], '#302825', .011);
+    for (const y of [.088,.058,.028]) button(.001, y, pearl, .0048, .011);
+    seam([[-.011,.020],[.011,.020]], .0012, highlight, .009);
+    for (const side of [-1,1]) seam([[side*.084,.159],[side*.114,.119],[side*.152,.059]], .002, piping);
   } else if (garment === 'polo') {
     placket(.154,.069,piping,.010);
     collar(true);

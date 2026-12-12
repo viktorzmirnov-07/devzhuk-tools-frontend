@@ -10,14 +10,44 @@ export type Point = [number, number, number];
 const origin: Point = [0, 0, 0];
 const unit: Point = [1, 1, 1];
 
-// Bake each accessory into one draw call. Vertex colors carry the individual
-// surfaces without needing a face atlas or a material for every eyebrow and rib.
+// Keep the triangle indices when batching. Expanding every triangle into
+// three vertices used to make even a single freckle cost 864 vertices.
+const sphere = new SphereGeometry(1, 16, 10);
+const trim = new SphereGeometry(1, 10, 6);
+const stud = new SphereGeometry(1, 6, 4);
+
+// Most participants initially wear the same look. Share only immutable
+// geometry, never materials (each departing player fades independently).
+const fittings = new Map<string, { geometry: BufferGeometry; count: number }>();
+export const fitAccessory = (socket: Group, name: string, key: string, material: MeshStandardMaterial, build: () => Mesh) => {
+  let item = fittings.get(key);
+  const mesh = item ? new Mesh(item.geometry, material) : build();
+  if (!item) {
+    item = { geometry: mesh.geometry, count: 0 };
+    fittings.set(key, item);
+  }
+  item.count++;
+  mesh.name = name;
+  mesh.castShadow = mesh.receiveShadow = true;
+  socket.add(mesh);
+  return {
+    geometry: mesh.geometry,
+    dispose() {
+      mesh.removeFromParent();
+      if (--item.count === 0) {
+        fittings.delete(key);
+        item.geometry.dispose();
+      }
+    },
+  };
+};
+
 export class Sculpture {
   private pieces: BufferGeometry[] = [];
-  private sphere = new SphereGeometry(1, 16, 10);
 
   shape(geometry: BufferGeometry, color: string, at: Point = origin, scale: Point = unit, turn: Point = origin) {
-    const part = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+    const part = new BufferGeometry().copy(geometry);
+    if (!part.index) part.setIndex(Array.from({ length: part.attributes.position.count }, (_, i) => i));
     part.deleteAttribute('uv');
     if (!part.hasAttribute('color')) {
       const rgb = new Color(color);
@@ -30,12 +60,13 @@ export class Sculpture {
   }
 
   oval(at: Point, scale: Point, color: string, turn: Point = origin) {
-    this.shape(this.sphere, color, at, scale, turn);
+    const radius = Math.max(...scale);
+    this.shape(radius < .008 ? stud : radius < .032 ? trim : sphere, color, at, scale, turn);
   }
 
   curve(points: Point[], radius: number, color: string, closed = false, sections = points.length * 2) {
     const path = new CatmullRomCurve3(points.map(point => new Vector3(...point)), closed);
-    const geometry = new TubeGeometry(path, sections, radius, 6, closed);
+    const geometry = new TubeGeometry(path, sections, radius, radius < .0025 ? 4 : 6, closed);
     this.shape(geometry, color);
     geometry.dispose();
   }
@@ -49,7 +80,6 @@ export class Sculpture {
   finishGeometry() {
     const geometry = mergeGeometries(this.pieces)!;
     for (const part of this.pieces) part.dispose();
-    this.sphere.dispose();
     return geometry;
   }
 
@@ -64,27 +94,6 @@ export class Sculpture {
 const knit = '#303e50';
 const knitRib = '#445568';
 
-// The eyelids and pupils move together around the lash line. Brows, glasses and
-// facial hair stay fixed to the face, even at the fully closed pose.
-export const makeEyes = (skin: string, material: MeshStandardMaterial) => {
-  const s = new Sculpture();
-  for (const side of [-1, 1]) {
-    const x = side * .042;
-    // Almond-shaped, relaxed lids leave a narrow crescent of sclera at this scale.
-    s.oval([x, .106, .113], [.026, .014, .012], '#edddc7', [0, side * .18, side * .075]);
-    s.oval([x - .001, .107, .123], [.0115, .0125, .004], '#664634');
-    s.oval([x - .001, .107, .126], [.0065, .009, .003], '#332720');
-    s.oval([x - .004, .111, .129], [.0021, .0026, .0015], '#fff4db');
-    s.oval([x, .119, .117], [.026, .0075, .008], skin, [0, side * .2, side * -.04]);
-    s.curve([[side * .017, .111, .122], [side * .039, .118, .125], [side * .065, .11, .113]], .0018, '#664635');
-  }
-  const eyes = s.finish(material);
-  eyes.name = 'Eyes';
-  eyes.geometry.translate(0, -.107, 0);
-  eyes.position.y = .107;
-  return eyes;
-};
-
 // Cross sections sampled on the man's skinned jaw. Each station runs from chin
 // to cheek in millimetres with four radii measured around the head socket.
 const jawSections = [
@@ -93,7 +102,7 @@ const jawSections = [
   [31, 78, 71, 78, 83, 88], [35, 90, 69, 77, 86, 96], [37, 95, 66, 77, 84, 90],
 ];
 
-const sculptBeard = (s: Sculpture, beard: 'full' | 'short-boxed' | 'stubble', skin: string, whiskers: string) => {
+const sculptBeard = (s: Sculpture, beard: 'full' | 'short-boxed' | 'stubble' | 'chinstrap', skin: string, whiskers: string) => {
   const stubble = beard === 'stubble', full = beard === 'full';
   const vertices: number[] = [], indices: number[] = [], colors: number[] = [];
   const skinTone = new Color(skin), hairTone = new Color(whiskers), tint = new Color();
@@ -103,8 +112,14 @@ const sculptBeard = (s: Sculpture, beard: 'full' | 'short-boxed' | 'stubble', sk
     const sample = (i: number) => (a[i] + (b[i] - a[i]) * (station - section)) / 1000;
     const angle = i * Math.PI / 48;
     for (let row = 0; row <= 5; row++) {
-      const t = Math.max(0, Math.min(1, (row - 1) / 3));
-      let r = sample(row === 0 ? 2 : row === 5 ? 5 : row + 1) + (full ? .010 : .004);
+      let t = Math.max(0, Math.min(1, (row - 1) / 3));
+      if (beard === 'chinstrap') {
+        // Keep a narrow band along the jaw, then sweep up to the sideburn.
+        const climb = Math.max(0, (station - 5) / 3) ** 2;
+        t = .72 * climb + t * Math.min(.60, .017 / (sample(1) - sample(0)));
+      }
+      const start = Math.min(2, Math.floor(t * 3));
+      let r = sample(2 + start) + (sample(3 + start) - sample(2 + start)) * (t * 3 - start) + (full ? .010 : .004);
       let y = sample(0) + (sample(1) - sample(0)) * t;
       y -= (full ? .022 : stubble ? 0 : .006) * (1 - t);
       if (row === 0) { r -= .018; y += .001; }
@@ -131,30 +146,44 @@ const sculptBeard = (s: Sculpture, beard: 'full' | 'short-boxed' | 'stubble', sk
 export const makeFaceDetails = (appearance: PreviewAppearance, skin: string, hair: string, material: MeshStandardMaterial) => {
   const s = new Sculpture();
   const whiskers = '#' + new Color(hair).multiplyScalar(.88).getHexString();
+  const regular = appearance.model === 'regular';
+  const freckles = '#' + new Color(skin).multiplyScalar(.57).getHexString();
+  const browTone = '#' + new Color(hair).multiplyScalar(.68).getHexString();
   for (const side of [-1, 1]) {
-    s.oval([side * .040, .137, .125], [.026, .0039, .003], hair, [0, side * .23, side * .055]);
-    for (let dot = 0; dot < 4; dot++)
-      s.oval([side * (.046 + dot * .006), .078 - (dot % 2) * .004, .106 - dot * .002],
-        [.0019, .0019, .0018], '#975f46');
+    // A soft arch, thicker at the nose and tapering around the temple.
+    const brow = new SphereGeometry(1, 12, 6);
+    const points = brow.getAttribute('position');
+    for (let i = 0; i < points.count; i++) {
+      const u = points.getX(i) * side;
+      const arch = 1 - (u - .04) ** 2;
+      points.setXYZ(i, side * (.043 + u * .027),
+        .134 - .0015 * u + (regular ? .0055 : .004) * arch + points.getY(i) * (regular ? .003 : .0039) * (1 - .42 * u),
+        (regular ? .120 : .118) - .005 * u - .006 * Math.max(0, u) ** 2 + points.getZ(i) * .003);
+    }
+    brow.computeVertexNormals();
+    s.shape(brow, browTone);
+    brow.dispose();
+    if (regular) for (const [x, y, z] of [[.042, .079, .107], [.052, .075, .104], [.059, .082, .102]])
+      s.oval([side * x, y, z], [.0014, .0011, .0005], freckles, [0, side * .25, 0]);
   }
-  const lipTone = '#' + new Color(skin).lerp(new Color('#9b504a'), .54).getHexString();
-  s.oval([0, .0315, .115], [.023, .004, .0022], lipTone);
-  s.curve([[-.031, .037, .108], [-.018, .034, .114], [0, .034, .117], [.018, .034, .114], [.031, .037, .108]],
-    .0018, '#75483e');
+  const lipTone = '#' + new Color(skin).lerp(new Color('#a43f44'), regular ? .64 : .43).getHexString();
+  s.oval([0, .0315, .111], [.022, .005, .004], lipTone);
+  s.curve([[-.030, .039, .106], [-.018, .035, .112], [0, .034, .115], [.018, .035, .112], [.030, .0375, .106]],
+    .0017, '#653730');
   const beard = appearance.model === 'guest' ? appearance.beard : 'none';
   if (beard === 'stubble') {
     const shade = '#' + new Color(whiskers).lerp(new Color(skin), .57).getHexString();
     for (const side of [-1, 1])
       s.oval([side * .017, .052, .120], [.019, .0049, .004], shade, [0, side * .23, side * -.14]);
   }
-  if (beard !== 'none' && beard !== 'stubble') {
+  if (beard !== 'none' && beard !== 'stubble' && beard !== 'chinstrap') {
     for (const side of [-1, 1]) {
       s.oval([side * .018, .052, .122], [.023, .0085, .008], whiskers, [0, side * .2, side * -.18]);
       s.curve([[side * .002, .054, .126], [side * .014, .055, .127], [side * .025, .052, .123],
         [side * .036, .048, .117]], .0042, whiskers);
     }
   }
-  if (beard === 'full' || beard === 'short-boxed' || beard === 'stubble') {
+  if (beard === 'full' || beard === 'short-boxed' || beard === 'stubble' || beard === 'chinstrap') {
     sculptBeard(s, beard, skin, whiskers);
   } else if (beard === 'goatee') {
     s.oval([0, .013, .109], [.014, .009, .006], whiskers);
@@ -173,16 +202,22 @@ export const makeFaceDetails = (appearance: PreviewAppearance, skin: string, hai
   if (appearance.glasses !== 'none') {
     const style = appearance.glasses;
     const frames = { round: '#a88756', square: '#463e39', aviator: '#bd9e61', 'cat-eye': '#733642',
-      browline: '#b6a98a', sunglasses: '#303b3c' }[style];
+      browline: '#b6a98a', sunglasses: '#303b3c', hexagonal: '#a5b8bf' }[style];
     for (const side of [-1, 1]) {
       const cx = side * .044;
       const outline: Point[] = [];
-      for (let i = 0; i < 28; i++) {
-        const theta = i * Math.PI / 14;
+      const steps = style === 'hexagonal' ? 24 : 28;
+      for (let i = 0; i < steps; i++) {
+        const theta = 2 * Math.PI * i / steps;
         const u = Math.cos(theta), v = Math.sin(theta);
         const squared = style === 'square' || style === 'sunglasses' || style === 'browline';
         const shape = (n: number) => squared ? Math.sign(n) * Math.abs(n) ** .66 : n;
         let x = cx + .037 * shape(u), y = .107 + (squared ? .024 : .029) * shape(v);
+        if (style === 'hexagonal') {
+          const radius = Math.cos(Math.PI / 6) / Math.cos((i % 4 - 2) * Math.PI / 12);
+          x = cx + .039 * u * radius;
+          y = .107 + .031 * v * radius;
+        }
         if (style === 'sunglasses') x += side * .006 * v;
         if (style === 'aviator') {
           x += side * .006 * Math.max(-v, 0);
@@ -213,9 +248,9 @@ export const makeFaceDetails = (appearance: PreviewAppearance, skin: string, hai
         s.shape(lens, '#ffffff');
         lens.dispose();
       }
-      s.curve(outline, style === 'cat-eye' || style === 'sunglasses' ? .0042 : .0026, frames, true, 32);
+      s.curve(outline, style === 'cat-eye' || style === 'sunglasses' ? .0042 : .0026, frames, true, style === 'hexagonal' ? 24 : 32);
       if (style === 'browline') s.curve(outline.slice(0, 15), .0048, '#4d3429', false, 20);
-      const hinge = outline[side > 0 ? 1 : 13];
+      const hinge = outline[side > 0 ? 1 : steps / 2 - 1];
       s.curve([hinge, [side * .094, .112, .088], [side * .103, .112, .024],
         [side * .099, .094, .001]], .0027, style === 'browline' ? '#4d3429' : frames);
       if (style === 'cat-eye' || style === 'sunglasses' || style === 'browline')
@@ -224,6 +259,7 @@ export const makeFaceDetails = (appearance: PreviewAppearance, skin: string, hai
     s.curve([[-.008, .11, .145], [0, .115, .148], [.008, .11, .145]], .0028, frames);
     if (style === 'aviator') s.curve([[-.033, .133, .14], [0, .133, .146], [.033, .133, .14]], .0019, frames);
   }
+  if (!usesImportedHair(appearance)) sculptHeadwear(s, appearance, skin, hair);
   return s.finish(material);
 };
 
@@ -250,15 +286,15 @@ const capBill = (s: Sculpture, reach: number, color: string, thread: string) => 
   s.curve(seam, .00085, thread, false, 34);
 };
 
-export const makeHeadwear = (look: PreviewAppearance, skin: string, hair: string, material: MeshStandardMaterial) => {
-  if (usesImportedHair(look)) return null;
+const sculptHeadwear = (s: Sculpture, look: PreviewAppearance, skin: string, hair: string) => {
   const hat = look.hat;
-  const s = new Sculpture();
   sculptHair(s, look, skin, hair);
-  if (hat === 'beanie') {
+  if (hat === 'beanie' || hat === 'pom-beanie') {
+    const pom = hat === 'pom-beanie';
+    const yarn = pom ? '#943c43' : knit;
     const meridian = [[.11, .155], [.122, .171], [.122, .193], [.117, .214], [.104, .238],
       [.082, .259], [.052, .275], [.018, .282], [0, .283]];
-    const crown = new LatheGeometry(meridian.map(([radius, y]) => new Vector2(radius, y)), 108);
+    const crown = new LatheGeometry(meridian.map(([radius, y]) => new Vector2(radius, y)), 72);
     const p = crown.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);
@@ -266,16 +302,25 @@ export const makeHeadwear = (look: PreviewAppearance, skin: string, hair: string
       p.setXYZ(i, x * rib, p.getY(i), z * rib);
     }
     crown.computeVertexNormals();
-    s.shape(crown, knit, [0, 0, -.006], [1, 1, 1.13]);
+    s.shape(crown, yarn, [0, 0, -.006], [1, 1, 1.13]);
     crown.dispose();
-    s.profile([[.115, .151], [.125, .157], [.126, .178], [.123, .19], [.119, .192]], knitRib, [0, 0, -.006], [1, 1, 1.13]);
+    s.profile([[.115, .151], [.125, .157], [.126, .178], [.123, .19], [.119, .192]], pom ? '#d38a64' : knitRib, [0, 0, -.006], [1, 1, 1.13]);
     for (let i = 0; i < 34; i++) {
       const angle = i * 2 * Math.PI / 34;
       const sin = Math.sin(angle), cos = Math.cos(angle);
       s.curve([[sin * .124, .157, cos * .14 - .006], [sin * .126, .172, cos * .143 - .006],
-        [sin * .123, .187, cos * .139 - .006]], .00145, knit, false, 3);
+        [sin * .123, .187, cos * .139 - .006]], .00145, yarn, false, 3);
     }
-    s.oval([.066, .172, .118], [.010, .006, .0026], '#cca775', [0, .49, 0]);
+    if (pom) {
+      const cream = '#f6e8cd';
+      s.profile([[.125, .192], [.123, .201]], cream, [0, 0, -.006], [1, 1, 1.13]);
+      s.oval([0, .309, -.027], [.048, .043, .048], cream);
+      for (let i = 0; i < 9; i++) {
+        const a = i * Math.PI * 2 / 9;
+        s.oval([.038 * Math.sin(a), .313 + .011 * Math.cos(3 * a), -.027 + .038 * Math.cos(a)],
+          [.014, .016, .014], i % 3 === 0 ? '#e2c6a9' : cream);
+      }
+    } else s.oval([.066, .172, .118], [.010, .006, .0026], '#cca775', [0, .49, 0]);
   } else if (hat === 'cap') {
     s.profile([[.111, .151], [.122, .164], [.121, .19], [.11, .22], [.08, .247],
       [.038, .259], [0, .261]], '#a84e38', [0, 0, -.004], [1, 1, 1.12]);
@@ -351,7 +396,6 @@ export const makeHeadwear = (look: PreviewAppearance, skin: string, hair: string
       s.oval([side * .145, .12, .005], [.003, .022, .017], '#384851', [.12, 0, -.04 * side]);
     }
   }
-  return s.finish(material);
 };
 
 export const tumbler = { radius: .039, height: .104 };
@@ -359,10 +403,10 @@ export const tumbler = { radius: .039, height: .104 };
 const buildCocktailGeometry = () => {
   const s = new Sculpture();
   s.profile([[0, .009], [.052, .009], [.056, .019], [.064, .142], [0, .142]], '#ef8730', origin, unit);
-  const lip = new TorusGeometry(.068, .0028, 6, 34);
+  const lip = new TorusGeometry(.068, .0028, 5, 24);
   s.shape(lip, '#ddf0ed', [0, .175, 0], unit, [Math.PI / 2, 0, 0]);
   lip.dispose();
-  const foot = new TorusGeometry(.054, .0026, 6, 32);
+  const foot = new TorusGeometry(.054, .0026, 5, 22);
   s.shape(foot, '#bbd4d0', [0, .004, 0], unit, [Math.PI / 2, 0, 0]);
   foot.dispose();
   for (let i = 0; i < 5; i++) {

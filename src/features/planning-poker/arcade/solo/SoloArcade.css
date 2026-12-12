@@ -1,0 +1,80 @@
+.poker-solo {
+  --brass: #efc781; --mint: #91dbb7;
+  --solo-height: 100cqh;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px;
+  width: 100%; min-height: var(--solo-height); color: #f5ecda;
+  user-select: none; outline: none; align-content: center;
+}
+.poker-solo .solo-score {
+  display: grid; grid-template-columns: repeat(3, 1fr) 42px; align-items: center;
+  color: #b2c8bc; font-size: 10px; text-transform: uppercase; letter-spacing: .12em;
+  font-weight: 650; line-height: 1.15; text-align: center;
+}
+.poker-solo .solo-score strong {
+  display: block; font-size: 21px; letter-spacing: -.025em; color: var(--brass);
+  font-variant-numeric: tabular-nums; margin-top: 2px;
+}
+.poker-solo .solo-score > div:first-child strong { color: var(--mint); }
+.poker-solo .solo-next { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.poker-solo .solo-board {
+  --size: clamp(190px, calc(var(--solo-height) - 138px), 424px);
+  width: min(100%, var(--size)); justify-self: center;
+  position: relative; border: 1px solid #b99458; border-radius: 9px; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 40%, #143936, #0b2120 80%);
+  box-shadow: inset 0 0 18px #011510b0, 0 2px 6px #0005;
+}
+.poker-solo.blocks .solo-board {
+  width: min(100%, clamp(150px, calc((var(--solo-height) - 138px) * 9 / 13), 320px));
+}
+.poker-solo .solo-board > svg { display: block; width: 100%; }
+.poker-solo .solo-overlay {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center;
+  padding: 6px; gap: 12px; text-align: center; font-size: 16px;
+  background: linear-gradient(transparent 8%, #081e1df2 42% 60%, transparent 92%);
+}
+.poker-solo .solo-overlay button {
+  min-width: 128px; height: 42px; color: #16241f; background: var(--brass); font-size: 14px;
+  border: 1px solid #ffe4af; box-shadow: inset 0 -3px #8e632047;
+}
+.poker-solo .solo-overlay button:hover { background: #ffdd9e; }
+.poker-solo .solo-pad { display: flex; justify-content: center; gap: 6px; }
+.poker-solo .solo-pad button, .poker-solo .solo-score button {
+  border-radius: 9px; color: var(--mint); border: 1px solid #426055; background: #1d3834;
+  box-shadow: inset 0 -3px #0003; touch-action: manipulation;
+}
+.poker-solo .solo-pad button { flex: 1; height: 46px; max-width: 76px; }
+.poker-solo .solo-score button { width: 42px; height: 42px; }
+.poker-solo.blocks .solo-pad button:is(:nth-child(2), :last-child), .poker-solo .solo-score button {
+  color: var(--brass); border-color: #79603e; background: #312e24;
+}
+.poker-solo button:disabled { opacity: .48; }
+.poker-solo button:focus-visible { outline: 2px solid #fff4d8; outline-offset: 2px; }
+@media (hover: hover) {
+  .poker-solo button:hover { filter: brightness(1.2); }
+}
+.poker-solo button:active { transform: translateY(1px); }
+.poker-solo > small { color: #b2c8bc; text-align: center; font-size: 12px; line-height: 1.3; }
+@media (prefers-reduced-motion: no-preference) {
+  .poker-solo .solo-chip-glow { animation: solo-chip-pulse 1.4s ease-in-out infinite alternate; }
+  @keyframes solo-chip-pulse { from { opacity: .08; } to { opacity: .46; } }
+}
+@container (max-width: 290px) {
+  .poker-solo .solo-score { grid-template-columns: 1fr 1.3fr 1fr 42px; }
+  .poker-solo .solo-next { gap: 2px; }
+  .poker-solo .solo-next svg { width: 32px; }
+  .poker-solo > small { font-size: 11px; }
+}
+@container (max-height: 390px) {
+  .poker-solo { gap: 5px; }
+  .poker-solo > small:not([role=status]) { display: none; }
+  .poker-solo .solo-pad button { height: 40px; }
+  .poker-solo .solo-board { --size: max(148px, calc(var(--solo-height) - 96px)); }
+  .poker-solo.blocks .solo-board { width: min(100%, max(116px, calc(var(--size) * 9 / 13))); }
+  .poker-solo .solo-overlay { font-size: 14px; }
+  .poker-solo .solo-overlay button { min-width: 0; padding-inline: 8px; font-size: 12px; }
+}
+@container (min-height: 470px) and (max-width: 305px) {
+  .poker-solo.snake .solo-pad { display: grid; grid-template-columns: repeat(3, 60px); }
+  .poker-solo.snake .solo-pad button { grid-row: 2; }
+  .poker-solo.snake .solo-pad button:nth-child(2) { grid-area: 1 / 2; }
+}

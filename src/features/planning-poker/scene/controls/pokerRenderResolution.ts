@@ -1,6 +1,22 @@
-/** Keep the room sharp at rest. On slow high-DPI devices, reduce supersampling during a gesture. */
+import type { PokerQuality } from '../../model/pokerQuality';
+
+// Limit the actual framebuffer, not the CSS size of the room or the HUD.
+export const pokerGraphics = (quality: PokerQuality, mobile: boolean) => {
+  switch (quality) {
+    case 'high': return { pixels: 8_294_400, dpr: 3, shadowSize: 2048, shadowInterval: 90, idleFps: 20 };
+    case 'balanced': return { pixels: 2_304_000, dpr: 1.5, shadowSize: 1024, shadowInterval: 150, idleFps: 15 };
+    case 'performance': return { pixels: 1_440_000, dpr: 1, shadowSize: 512, shadowInterval: 250, idleFps: 10 };
+    default: return {
+      pixels: mobile ? 1_843_200 : 4_194_304, dpr: mobile ? 2 : 2.25,
+      shadowSize: mobile ? 1024 : 2048, shadowInterval: mobile ? 160 : 100, idleFps: mobile ? 12 : 16,
+    };
+  }
+};
+
+/** Lower resolution on sustained slow motion frames, then recover when the camera settles. */
 export const createPokerRenderResolution = (pixelBudget: number, maxDimension: number,
-  setBuffer: (width: number, height: number, pixelRatio: number) => void) => {
+  setBuffer: (width: number, height: number, pixelRatio: number) => void,
+  adaptive = true) => {
   let width = 0, height = 0, fullRatio = 1, drawnRatio = 0;
   let previousActiveFrame = -Infinity, lastMotion = -Infinity, slowFrames = 0;
 
@@ -21,7 +37,7 @@ export const createPokerRenderResolution = (pixelBudget: number, maxDimension: n
       return true;
     },
     frame(now: number, active: boolean) {
-      if (!width) return;
+      if (!width || !adaptive) return;
       if (!active) {
         previousActiveFrame = -Infinity;
         slowFrames = 0;
@@ -29,9 +45,11 @@ export const createPokerRenderResolution = (pixelBudget: number, maxDimension: n
       } else {
         const interval = now - previousActiveFrame;
         previousActiveFrame = lastMotion = now;
-        slowFrames = interval > 40 && interval < 300 ? slowFrames + 1 : 0;
+        slowFrames = interval > 35 && interval < 300 ? slowFrames + 1 : 0;
         if (slowFrames >= 5) {
-          if (drawnRatio > 1) apply(Math.max(1, drawnRatio * .72));
+          // A 1x laptop can also be GPU-bound. Keep a readable floor for small screens.
+          const floor = Math.min(fullRatio, Math.max(.72 * Math.min(1, fullRatio), 360 / Math.min(width, height)));
+          if (drawnRatio > floor) apply(Math.max(floor, drawnRatio * .76));
           slowFrames = 0;
         }
       }

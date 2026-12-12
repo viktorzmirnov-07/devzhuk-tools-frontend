@@ -3,40 +3,50 @@ export const previewAppearanceOptions = {
   garment: [
     { id: 'tee', label: 'Crewneck tee', model: 'regular' }, { id: 'blouse', label: 'Blouse', model: 'regular' },
     { id: 'cardigan', label: 'Cardigan', model: 'regular' }, { id: 'blazer', label: 'Blazer', model: 'regular' },
+    { id: 'turtleneck', label: 'Turtleneck', model: 'regular' },
     { id: 'hoodie', label: 'Hoodie', model: 'guest' }, { id: 'polo', label: 'Polo', model: 'guest' },
     { id: 'overshirt', label: 'Overshirt', model: 'guest' }, { id: 'bomber', label: 'Bomber jacket', model: 'guest' },
+    { id: 'henley', label: 'Henley', model: 'guest' },
   ],
   hair: [
     { id: 'waves', label: 'Waves', model: 'regular' }, { id: 'bob', label: 'Bob', model: 'regular' },
     { id: 'bun', label: 'Bun', model: 'regular' }, { id: 'pixie', label: 'Pixie', model: 'regular' },
+    { id: 'ponytail', label: 'Ponytail', model: 'regular' },
     { id: 'crop', label: 'Crop', model: 'guest' }, { id: 'side-part', label: 'Side part', model: 'guest' },
     { id: 'curls', label: 'Curls', model: 'guest' }, { id: 'quiff', label: 'Quiff', model: 'guest' },
+    { id: 'fade', label: 'Fade', model: 'guest' },
   ],
   hairColor: [
     { id: 'espresso', label: 'Dark brown', color: '#44312b' }, { id: 'chestnut', label: 'Chestnut', color: '#804e38' },
     { id: 'honey-blond', label: 'Honey blond', color: '#bc945a' }, { id: 'copper', label: 'Copper', color: '#a75936' },
     { id: 'silver', label: 'Silver', color: '#aaa7a0' }, { id: 'black', label: 'Black', color: '#302c2e' },
+    { id: 'platinum', label: 'Platinum', color: '#e6d9bb' }, { id: 'auburn', label: 'Auburn', color: '#80362b' },
+    { id: 'lilac', label: 'Lilac', color: '#a38abb' }, { id: 'petrol', label: 'Petrol blue', color: '#275969' },
   ],
   hat: [
     { id: 'none', label: 'None' }, { id: 'beanie', label: 'Beanie' },
     { id: 'cap', label: 'Cap' }, { id: 'bucket', label: 'Bucket hat' },
     { id: 'beret', label: 'Beret' }, { id: 'fedora', label: 'Fedora' },
     { id: 'headphones', label: 'Studio headphones' }, { id: 'visor', label: 'Visor' }, { id: 'flat-cap', label: 'Flat cap' },
+    { id: 'pom-beanie', label: 'Pom beanie' },
   ],
   glasses: [
     { id: 'none', label: 'None' }, { id: 'round', label: 'Round' }, { id: 'square', label: 'Square' },
     { id: 'aviator', label: 'Aviators' }, { id: 'cat-eye', label: 'Cat-eye' },
     { id: 'browline', label: 'Browline' }, { id: 'sunglasses', label: 'Sunglasses' },
+    { id: 'hexagonal', label: 'Hexagonal' },
   ],
   beard: [
     { id: 'none', label: 'None' }, { id: 'moustache', label: 'Moustache' }, { id: 'full', label: 'Full beard' },
     { id: 'goatee', label: 'Goatee' }, { id: 'handlebar', label: 'Handlebar' },
     { id: 'stubble', label: 'Stubble' }, { id: 'short-boxed', label: 'Short boxed beard' },
+    { id: 'chinstrap', label: 'Chinstrap' },
   ],
   skin: [
     { id: 'porcelain', label: 'Porcelain', color: '#f3c6ab' }, { id: 'honey', label: 'Honey', color: '#d79b72' },
     { id: 'umber', label: 'Umber', color: '#975e40' }, { id: 'espresso', label: 'Espresso', color: '#5a362b' },
     { id: 'olive', label: 'Olive', color: '#bd906d' }, { id: 'bronze', label: 'Bronze', color: '#ae7653' },
+    { id: 'sand', label: 'Sand', color: '#e3b18a' }, { id: 'mahogany', label: 'Mahogany', color: '#754431' },
   ],
   outfit: [
     { id: 'teal', label: 'Teal', color: '#37776a' }, { id: 'denim', label: 'Denim', color: '#466d91' },
@@ -45,6 +55,9 @@ export const previewAppearanceOptions = {
     { id: 'midnight', label: 'Midnight', color: '#344459' },
     { id: 'ivory', label: 'Ivory', color: '#e8decc' }, { id: 'burgundy', label: 'Burgundy', color: '#803b47' },
     { id: 'slate', label: 'Slate', color: '#697882' },
+    { id: 'cobalt', label: 'Cobalt', color: '#3657ab' }, { id: 'spruce', label: 'Spruce', color: '#205244' },
+    { id: 'coral', label: 'Coral', color: '#d97461' }, { id: 'lavender', label: 'Lavender', color: '#ad9dcc' },
+    { id: 'ice', label: 'Ice blue', color: '#97c5d5' }, { id: 'graphite', label: 'Graphite', color: '#39383d' },
   ],
 } as const;
 

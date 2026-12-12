@@ -1,89 +1,134 @@
 import {
-  AdditiveBlending, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, MathUtils,
-  Object3D, PlaneGeometry, ShaderMaterial,
+  AdditiveBlending, DataTexture, Group, InstancedMesh, LinearFilter,
+  Mesh, PlaneGeometry, RedFormat, RepeatWrapping, ShaderMaterial,
 } from 'three';
 import { pokerAvatarFlameDurationMs } from '../../model/pokerAvatarFlames';
+import { deskHeight } from '../environment/pokerFurniture';
 
 const duration = pokerAvatarFlameDurationMs / 1000;
-const flameCount = 12;
-const smokeCount = 5;
-const emberCount = 24;
-const turn = Math.PI * 2;
+const tileSize = 128;
 
-// Each card faces the camera at its own point around the seat. The opaque avatar,
-// table and furniture still occlude the parts of the effect behind them.
-const vertexShader = `
-  attribute float seed;
+// Reuse a deterministic tile across the whole plume. Four filtered samples let
+// the tongues curl and break up without running a noise generator per pixel.
+const noiseTile = () => {
+  const bytes = new Uint8Array(tileSize ** 2);
+  let seed = 43;
+  for (let i = 0; i < bytes.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    bytes[i] = seed >>> 24;
+  }
+  const tile = new DataTexture(bytes, tileSize, tileSize, RedFormat);
+  tile.minFilter = tile.magFilter = LinearFilter;
+  tile.wrapS = tile.wrapT = RepeatWrapping;
+  tile.needsUpdate = true;
+  return tile;
+};
+
+// All motion comes from the same clock, including for a player who joins late.
+// The quad faces the camera but retains world up, so the fire hugs the seat
+// when looking down from the overhead camera.
+const vertexShader = (particle: string) => `
+  uniform float phase, heat;
   varying vec2 vUv;
-  varying float vSeed;
+  varying float seed;
   void main() {
     vUv = uv;
-    vSeed = seed;
-    vec4 center = modelViewMatrix * instanceMatrix[3];
+    float id = float(gl_InstanceID);
+    seed = id * 7.137;
+    vec3 anchor;
+    vec2 size;
+    ${particle}
+    vec4 center = modelViewMatrix * vec4(anchor, 1.);
+    // Keep near-plane particles out of the player's own first-person view.
+    size *= smoothstep(.20, .52, -center.z);
     vec3 up = normalize(modelViewMatrix[1].xyz);
-    vec3 right = normalize(vec3(up.y + 0.0001, -up.x, 0.0));
-    center.xyz += right * position.x * length(instanceMatrix[0].xyz)
-      + up * position.y * length(instanceMatrix[1].xyz);
+    vec3 right = normalize(vec3(up.y + .0001, -up.x, 0.));
+    center.xyz += right * position.x * size.x + up * position.y * size.y;
     gl_Position = projectionMatrix * center;
   }`;
 
-const noiseShader = `
-  float hash(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-  }
+const tongueCount = 14;
+const tongues = `
+  float angle = id * (6.283185 / ${tongueCount}.);
+  vec2 ring = vec2(cos(angle), sin(angle));
+  // A low front and the longest tongues behind the shoulders keep eyes clear.
+  float shoulder = abs(ring.x);
+  float surge = .10 * sin(phase * 5.2 + seed) + .065 * sin(phase * 8.6 - seed * 1.7);
+  float tall = .43 + .30 * shoulder - .15 * ring.y + surge;
+  size = vec2(.23 + .064 * shoulder + .04 * sin(seed + phase * 4.), tall) * vec2(.7 + .3 * heat, heat);
+  float base = .66 + .043 * mod(id, 3.) + .02 * sin(phase * 6. + seed);
+  // Clear the elbows on the way round the seat. Front tips rise between the arms.
+  float front = smoothstep(.5, .76, ring.y);
+  float x = ring.x * mix(.31, .155, front);
+  float z = ring.y * .18 - .045 + .12 * front;
+  anchor = vec3(x, base + .5 * size.y, z);
+`;
+
+const fireShader = `
+  uniform sampler2D field;
+
   float noise(vec2 p) {
-    vec2 i = floor(p);
     vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-      mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+    return texture2D(field, (floor(p) + f * f * (3. - 2. * f) + .5) / ${tileSize}.).r - .5;
   }
-  float turbulence(vec2 p) {
-    return noise(p) * 0.58 + noise(p * 2.14) * 0.28 + noise(p * 4.33) * 0.14;
-  }`;
 
-const flameShader = `
-  ${noiseShader}
   void main() {
-    float x = vUv.x * 2.0 - 1.0;
+    float x = 2. * vUv.x - 1.;
     float y = vUv.y;
-    vec2 flow = vec2(x * 2.1 + vSeed, y * 4.0 - phase * 4.6);
-    float eddies = turbulence(flow);
-    float curl = (noise(vec2(y * 4.1 - phase * 2.8, vSeed)) - 0.5) * (0.20 + y);
-    float taper = 0.67 * pow(1.0 - y, 0.85) + 0.07;
-    float edge = taper - abs(x - curl) + (eddies - 0.52) * (0.26 + y * 0.67);
-    float tip = (0.93 - y) * 2.3 + (eddies - 0.53) * 0.85;
-    float shape = min(edge, tip);
-    float base = smoothstep(0.0, 0.20, y);
-    float flame = smoothstep(-0.04, 0.15, shape);
-    float halo = smoothstep(-0.25, 0.10, shape) * 0.22;
-    float heat = clamp(shape * 1.8 + eddies * 0.48 - y * 0.37, 0.0, 1.0);
-    vec3 color = mix(vec3(0.84, 0.018, 0.003), vec3(1.0, 0.24, 0.016), smoothstep(0.0, 0.44, heat));
-    color = mix(color, vec3(1.0, 0.76, 0.24), smoothstep(0.36, 0.80, heat));
-    color = mix(color, vec3(1.0, 0.97, 0.71), smoothstep(0.76, 1.0, heat) * 0.94);
-    gl_FragColor = vec4(color, max(halo, flame * 0.9) * base * fade);
+    float speed = phase * (2.12 + .48 * sin(seed));
+    // Broad bends lead the lifted tips, finer eddies tear off the edges.
+    float curl = noise(vec2(seed, 3. * y - speed));
+    float lean = sin(phase * 3. - y * 4.) * y * .16;
+    float u = x - lean - curl * (.18 + .92 * y);
+    vec2 flow = vec2(u * 1.6 + seed, 3.8 * y - 1.55 * speed);
+    float eddies = noise(flow) + .50 * noise(flow * 2.3) + .19 * noise(flow * 5.4);
+    float taper = .76 - 1.02 * y;
+    float shape = taper - abs(u) + eddies * (.36 + .60 * y);
+    float edge = clamp(fwidth(shape), .018, .10);
+    float flame = smoothstep(-edge, .05 + edge, shape);
+    float haze = .22 * smoothstep(-.4, .06, shape);
+    float hot = shape + .12 * eddies - .08 * y;
+    vec3 color = mix(vec3(1., .014, .001), vec3(1., .23, .008), smoothstep(.015, .18, hot));
+    color = mix(color, vec3(1., .63, .035), smoothstep(.20, .33, hot));
+    color = mix(color, vec3(1., .96, .54), smoothstep(.38, .56, hot));
+    float profile = smoothstep(.015, .27, y + .1 * eddies)
+      * (1. - smoothstep(.85, 1., max(abs(x), y)));
+    gl_FragColor = vec4(color, (.58 * flame + haze) * profile * heat);
     #include <colorspace_fragment>
   }`;
 
-const smokeShader = `
-  ${noiseShader}
+const sparks = `
+  float rise = fract(id * .618 + phase * (.62 + .14 * mod(id, 5.)));
+  float angle = id * 2.4 + rise * .75 + .25 * sin(seed + phase * 6.);
+  float radius = .22 + rise * (.23 + .11 * sin(seed));
+  float width = (.017 + mod(id, 4.) * .008) * sin(3.14159 * rise);
+  size = vec2(width, width * (1.4 + .6 * cos(seed + phase * 11.)));
+  anchor = vec3(cos(angle) * radius, .83 + rise * (.63 + mod(id, 3.) * .14), sin(angle) * radius * .85);
+`;
+
+const sparkShader = `
   void main() {
-    vec2 p = vUv * 2.0 - 1.0;
-    float clouds = turbulence(p * 2.25 + vec2(vSeed, -phase * 0.8));
-    float wisps = smoothstep(0.20, 0.70, clouds) * (1.0 - smoothstep(0.03, 0.97, length(p)));
-    gl_FragColor = vec4(vec3(0.12, 0.092, 0.075), wisps * fade * 0.39);
+    vec2 p = vUv * 2. - 1.;
+    p.x += .33 * p.y * sin(phase * 7. + seed);
+    float halo = 1. - smoothstep(.05, 1., length(p));
+    float core = 1. - smoothstep(.09, .55, length(p * vec2(1.7, 1.)));
+    gl_FragColor = vec4(mix(vec3(1., .09, .002), vec3(1., .83, .31), core), (.43 * halo + core) * heat);
     #include <colorspace_fragment>
   }`;
 
-const emberShader = `
+// Local warmth without another dynamic light or a shadow map refresh.
+const glow = `
+  float angle = 1.5708 * id + .7854;
+  anchor = vec3(.26 * cos(angle), .89 + .09 * heat, .30 * sin(angle) + .035);
+  size = vec2(.75, .93) * (.93 + .07 * sin(seed + phase * 6.));
+`;
+
+const glowShader = `
   void main() {
-    vec2 p = vUv * 2.0 - 1.0;
-    float halo = 1.0 - smoothstep(0.15, 1.0, length(p));
-    float core = 1.0 - smoothstep(0.04, 0.43, length(vec2(p.x * 2.0, p.y)));
-    vec3 color = mix(vec3(1.0, 0.15, 0.012), vec3(1.0, 0.84, 0.36), core);
-    gl_FragColor = vec4(color, (halo * 0.34 + core * 0.65) * fade);
+    vec2 p = 2. * vUv - 1.;
+    float light = max(0., 1. - dot(p, p));
+    float flicker = .22 + .042 * sin(phase * 8. + seed) + .026 * sin(phase * 13. - seed);
+    gl_FragColor = vec4(1., .125, .008, light * light * flicker * heat);
     #include <colorspace_fragment>
   }`;
 
@@ -93,49 +138,62 @@ export const createPokerAvatarFlames = () => {
   group.visible = false;
 
   const card = new PlaneGeometry(1, 1);
-  card.setAttribute('seed', new InstancedBufferAttribute(
-    Float32Array.from({ length: emberCount }, (_, index) => index * 7.137), 1,
-  ));
   const phase = { value: 0 };
-  const fade = { value: 0 };
-  const smokeFade = { value: 0 };
-  const plume = (count: number, shader: string, opacity: typeof fade, order: number, additive = false) => {
+  const heat = { value: 0 };
+  const field = { value: noiseTile() };
+  const plume = (count: number, particle: string, shader: string, order: number) => {
     const material = new ShaderMaterial({
-      uniforms: { phase, fade: opacity },
-      vertexShader,
-      fragmentShader: `uniform float phase; uniform float fade; varying vec2 vUv; varying float vSeed; ${shader}`,
+      uniforms: { phase, heat, field },
+      vertexShader: vertexShader(particle),
+      fragmentShader: `
+        uniform float phase, heat;
+        varying vec2 vUv;
+        varying float seed;
+        ${shader}`,
       transparent: true, depthWrite: false, toneMapped: false,
-      ...(additive ? { blending: AdditiveBlending } : {}),
+      ...(order > 1 ? { blending: AdditiveBlending } : {}),
     });
     const mesh = new InstancedMesh(card, material, count);
-    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.renderOrder = order;
-    // The room's object picker should see through the cosmetic particles.
     mesh.raycast = () => {};
     group.add(mesh);
     return mesh;
   };
 
-  const smoke = plume(smokeCount, smokeShader, smokeFade, 0);
-  const flames = plume(flameCount, flameShader, fade, 1);
-  const embers = plume(emberCount, emberShader, fade, 2, true);
-  const meshes = [smoke, flames, embers];
-  const pose = new Object3D();
+  const meshes = [
+    plume(tongueCount, tongues, fireShader, 1),
+    plume(4, glow, glowShader, 2),
+    plume(38, sparks, sparkShader, 3),
+  ];
+
+  const reflection = new Mesh(new PlaneGeometry(.78, .54), new ShaderMaterial({
+    uniforms: { phase, heat }, transparent: true, depthWrite: false, toneMapped: false,
+    blending: AdditiveBlending,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      uniform float phase, heat;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = 2. * vUv - 1.;
+        float warmth = .27 + .05 * sin(phase * 9.) + .04 * sin(phase * 14.);
+        float edge = 1. - smoothstep(.0, 1., dot(p,p));
+        gl_FragColor = vec4(1., .14, .01, warmth * heat * edge);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  reflection.rotation.x = -Math.PI / 2;
+  reflection.position.set(0, deskHeight + .00045, .45);
+  reflection.raycast = () => {};
+  group.add(reflection);
+
   let age = 0;
-  let drawnPhase = -1;
   const stop = () => { group.visible = false; };
-
-  const place = (
-    mesh: InstancedMesh, index: number, angle: number, radiusX: number, radiusZ: number,
-    height: number, width: number, length: number,
-  ) => {
-    pose.position.set(Math.cos(angle) * radiusX, height, Math.sin(angle) * radiusZ);
-    pose.scale.set(width, length, 1);
-    pose.updateMatrix();
-    mesh.setMatrixAt(index, pose.matrix);
-  };
-
   const update = (deltaSeconds: number, animate = true) => {
     if (!group.visible) return false;
     age += Math.max(0, deltaSeconds);
@@ -145,39 +203,7 @@ export const createPokerAvatarFlames = () => {
     }
 
     phase.value = animate ? age : .83;
-    fade.value = animate
-      ? MathUtils.smoothstep(age, 0, .22) * (1 - MathUtils.smoothstep(age, duration - .81, duration))
-      : 1;
-    smokeFade.value = animate
-      ? MathUtils.smoothstep(age, .18, .65) * (1 - MathUtils.smoothstep(age, duration - .46, duration))
-      : .77;
-    if (drawnPhase === phase.value) return true;
-    drawnPhase = phase.value;
-    for (let index = 0; index < flameCount; index++) {
-      const angle = index * turn / flameCount;
-      const flicker = Math.sin(phase.value * 6.8 + index * 2.34);
-      const pulse = Math.sin(phase.value * 10.3 + index * 4.41);
-      // Taller tongues sit to either side of the head, leaving its silhouette readable.
-      const length = .40 + .26 * Math.abs(Math.cos(angle)) + flicker * .055 + pulse * .03;
-      const base = .72 + (index % 3) * .032;
-      place(flames, index, angle, .26, .20, base + length * .47,
-        .30 + (index % 3) * .026 + pulse * .02, length);
-    }
-    for (let index = 0; index < smokeCount; index++) {
-      const rise = (phase.value * .46 + index / smokeCount) % 1;
-      const size = Math.sin(rise * Math.PI) * (.18 + rise * .28);
-      place(smoke, index, index * 2.4 + rise, .18 + rise * .24, .19 + rise * .17,
-        1.19 + rise * .57, size * .91, size);
-    }
-    for (let index = 0; index < emberCount; index++) {
-      const speed = .58 + (index % 5) * .14;
-      const rise = (phase.value * speed + index / emberCount) % 1;
-      const radius = .24 + rise * .22;
-      const size = (.018 + (index % 4) * .006) * Math.sin(rise * Math.PI);
-      place(embers, index, index * 2.4 + rise * 1.5, radius, radius * .8,
-        .86 + rise * (.70 + (index % 3) * .10), size, size * (1.35 + speed * .74));
-    }
-    for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+    heat.value = animate ? Math.min(1, age / .30, (duration - age) / 1.05) : 1;
     return true;
   };
 
@@ -193,11 +219,14 @@ export const createPokerAvatarFlames = () => {
     dispose() {
       stop();
       group.removeFromParent();
+      reflection.geometry.dispose();
+      reflection.material.dispose();
       for (const mesh of meshes) {
         mesh.dispose();
         mesh.material.dispose();
       }
       card.dispose();
+      field.value.dispose();
     },
   };
 };
