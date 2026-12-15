@@ -1,0 +1,11 @@
+.poker-present-key, .poker-present-notice {
+  position: absolute; z-index: 2; top: 10px; left: 10px; padding: 8px 12px;
+  font: inherit; font-size: 13px; font-weight: 600; color: #fff3ce;
+  background: #122921f5; border: 1px solid #d9ae62; border-radius: 7px;
+}
+.poker-present-notice { left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none; }
+/* In first person the player can't see their own hat. In orbit let the
+   avatar show the change and keep the status available to screen readers. */
+.poker-present-key:not(:focus-visible), .poker-present-notice { clip-path: inset(50%); pointer-events: none; }
+[data-camera-mode="first-person"] > .poker-present-notice:not(:empty) { clip-path: none; }
+.poker-present-key:focus-visible + .poker-present-notice:not(:empty) { top: 56px; clip-path: none; }

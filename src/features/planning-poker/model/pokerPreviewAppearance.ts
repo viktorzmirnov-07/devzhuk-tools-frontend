@@ -1,3 +1,5 @@
+import { isPokerChristmas } from './pokerChristmas';
+
 export const previewAppearanceOptions = {
   model: [{ id: 'regular', label: 'Woman' }, { id: 'guest', label: 'Man' }],
   garment: [
@@ -63,7 +65,7 @@ export const previewAppearanceOptions = {
 
 export type PreviewAppearance = {
   [K in keyof typeof previewAppearanceOptions]: (typeof previewAppearanceOptions)[K][number]['id'];
-};
+} & { santaHat?: boolean };
 
 export const defaultPreviewAppearance: PreviewAppearance = {
   model: 'regular', garment: 'tee', hair: 'waves', hairColor: 'espresso', hat: 'beanie', glasses: 'round', beard: 'none', skin: 'honey', outfit: 'teal',
@@ -76,11 +78,21 @@ export const guestPreviewAppearance: PreviewAppearance = {
 const appearanceKey = 'planning-poker.preview-appearance';
 
 type Model = PreviewAppearance['model'];
-export type AppearanceField = keyof PreviewAppearance;
+export type AppearanceField = keyof typeof previewAppearanceOptions;
 const appearanceFields = Object.keys(previewAppearanceOptions) as AppearanceField[];
 
 export const samePokerAppearance = (a: PreviewAppearance | undefined, b: PreviewAppearance | undefined) => {
-  return a === b || (a !== undefined && b !== undefined && appearanceFields.every(field => a[field] === b[field]));
+  return a === b || (a !== undefined && b !== undefined && !!a.santaHat === !!b.santaHat
+    && appearanceFields.every(field => a[field] === b[field]));
+};
+
+export const equipSantaHat = (look: PreviewAppearance): PreviewAppearance =>
+  look.santaHat || !isPokerChristmas() ? look : { ...look, santaHat: true };
+
+export const withoutSantaHat = (look: PreviewAppearance): PreviewAppearance => {
+  if (!look.santaHat) return look;
+  const { santaHat: _, ...regular } = look;
+  return regular;
 };
 
 export const wardrobeChoices = (field: AppearanceField, model: Model) => {
@@ -97,7 +109,7 @@ export const normalizePokerAppearance = (value: unknown): PreviewAppearance => {
     const choice = wardrobeChoices(field, model).find(option => option.id === saved[field]);
     if (choice) Object.assign(look, { [field]: choice.id });
   }
-  return look;
+  return saved.santaHat === true ? equipSantaHat(look) : look;
 };
 
 const readLook = (key: string): PreviewAppearance | null => {

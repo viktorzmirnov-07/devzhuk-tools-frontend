@@ -5,6 +5,8 @@ import {
 } from 'three';
 import type { BufferGeometry, Camera } from 'three';
 import { lowSun, skyTint, windowDirection } from '../controls/pokerDaylight';
+import { makeSnowfall } from '../christmas/pokerSnowfall';
+import type { ChristmasClock } from '../christmas/pokerChristmas';
 import { windowCleanerVisit } from './pokerWindowCleaner';
 
 export const loungeWindow = { x: 1.16, y: 2.34, z: -3.24, width: 3.92, height: 1.97 };
@@ -83,6 +85,7 @@ export const buildWindowExterior = (parent: Object3D) => {
   const horizon = new Color(), zenith = new Color(), clouds = new Color(), haze = new Color();
   const ambient = new Color(), sun = new Color(), lamps = { value: 0 };
   const sunDirection = new Vector3(), sunlight = { value: 0 };
+  const winter = { value: false };
   const setDaylight = (daylight: number, dusk: number, azimuth = 0) => {
     const time = { daylight, dusk, azimuth };
     const warmth = lowSun(time);
@@ -102,7 +105,7 @@ export const buildWindowExterior = (parent: Object3D) => {
   const sky = new ShaderMaterial({
     uniforms: { eye: { value: eye }, horizon: { value: horizon }, zenith: { value: zenith },
       clouds: { value: clouds }, haze: { value: haze }, ambient: { value: ambient },
-      sunDirection: { value: sunDirection }, sunlight },
+      sunDirection: { value: sunDirection }, sunlight, winter },
     depthWrite: false, toneMapped: false,
     vertexShader: `
       varying vec3 ray;
@@ -114,6 +117,7 @@ export const buildWindowExterior = (parent: Object3D) => {
     fragmentShader: `
       uniform vec3 eye, horizon, zenith, clouds, haze, ambient, sunDirection;
       uniform float sunlight;
+      uniform bool winter;
       varying vec3 ray;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545); }
       float noise(vec2 p) {
@@ -139,7 +143,7 @@ export const buildWindowExterior = (parent: Object3D) => {
           // Project the courtyard onto the pane instead of drawing a 92 m slab behind the room.
           vec3 yard = eye + dir * ((-9.04-eye.y)/dir.y);
           if (yard.z > -40. && abs(yard.x)<46.) {
-            color = mix(ambient*.26,haze,smoothstep(3.,43.,-yard.z)*.66);
+            color = mix(winter ? ambient*1.25 : ambient*.26,haze,smoothstep(3.,43.,-yard.z)*.66);
           }
         }
         gl_FragColor = vec4(color,1.);
@@ -158,27 +162,29 @@ export const buildWindowExterior = (parent: Object3D) => {
   const finish = new ShaderMaterial({
     uniforms: { eye: { value: eye }, halfSize: { value: halfSize }, masonry: { value: masonry },
       curtainWall: { value: curtainWall }, haze: { value: haze }, ambient: { value: ambient },
-      sun: { value: sun }, sunDirection: { value: sunDirection }, lamps },
+      sun: { value: sun }, sunDirection: { value: sunDirection }, lamps, winter },
     toneMapped: false,
     vertexShader: `
       attribute float facade;
       varying vec3 wallPoint, tint, faceNormal, local;
-      varying float type;
+      varying float type, belowRoof;
       void main() {
         vec4 point = instanceMatrix * vec4(position,1.);
         wallPoint = point.xyz; tint = instanceColor;
         faceNormal = normalize(mat3(instanceMatrix) * normal);
         local = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         type = facade;
+        belowRoof = (.5-position.y) * length(instanceMatrix[1].xyz);
         gl_Position = projectionMatrix * modelViewMatrix * point;
       }`,
     fragmentShader: `
       uniform vec3 eye, ambient, sun, haze, sunDirection;
       uniform float lamps;
+      uniform bool winter;
       uniform vec2 halfSize;
       uniform sampler2D masonry, curtainWall;
       varying vec3 wallPoint, tint, faceNormal, local;
-      varying float type;
+      varying float type, belowRoof;
       void main() {
         vec3 ray = wallPoint-eye;
         if (eye.z <= 0. || ray.z >= 0.) discard;
@@ -195,6 +201,13 @@ export const buildWindowExterior = (parent: Object3D) => {
         }
         float exposure = max(dot(n,sunDirection),0.);
         vec3 color = surface*(ambient + sun*exposure + lamps*lit*1.14);
+        if (winter) {
+          // The same accumulation catches the parapets, tank and pitched roofs.
+          float edge = .023 + .012 * sin(wallPoint.x * 8. + wallPoint.z * 6.);
+          float snow = max(smoothstep(.42,.8,n.y), 1.-smoothstep(edge,edge+.025,belowRoof));
+          color = mix(color * vec3(.69,.83,1.) + vec3(.012,.026,.053), color, lit);
+          color = mix(color, ambient * vec3(1.08,1.04,1.) + sun * .19 + vec3(.04,.057,.083), snow);
+        }
         color = mix(color,haze,smoothstep(3.,43.,-wallPoint.z)*.66);
         gl_FragColor = vec4(color,1.);
         #include <colorspace_fragment>
@@ -326,8 +339,22 @@ export const buildWindowExterior = (parent: Object3D) => {
   const tanks = batch('Roof tank and steel hoops',new CylinderGeometry(1,1,1,16),round);
   const roofs = batch('Pitched roofs',new CylinderGeometry(.025,1,1,12),pitched);
   const cleaner = windowCleanerVisit(root, halfSize, { ambient, sun, sunDirection });
+  let flakes: ReturnType<typeof makeSnowfall> | undefined;
+  const setWinter = (clock: ChristmasClock | null) => {
+    if (flakes) {
+      flakes.removeFromParent();
+      flakes.geometry.dispose();
+      flakes.material.dispose();
+      flakes = undefined;
+    }
+    winter.value = !!clock;
+    if (clock) {
+      flakes = makeSnowfall(eye, halfSize, skyOpening.geometry.boundingSphere!, clock);
+      root.add(flakes);
+    }
+  };
   return {
-    pane: skyOpening, cleaner, setDaylight,
+    pane: skyOpening, cleaner, setDaylight, setWinter,
     updateExterior(camera: Camera) {
       root.worldToLocal(camera.getWorldPosition(eye));
       if (eye.equals(lastEye)) return;
@@ -342,6 +369,7 @@ export const buildWindowExterior = (parent: Object3D) => {
       skyline.cull(); tanks.cull(); roofs.cull();
     },
     dispose() {
+      setWinter(null);
       cleaner.dispose();
       root.removeFromParent();
       skyline.dispose(); tanks.dispose(); roofs.dispose();

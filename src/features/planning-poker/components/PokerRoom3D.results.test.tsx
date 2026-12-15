@@ -6,6 +6,7 @@ import { getDealerResults } from '../model/pokerRoundResults';
 import { loadPokerQuality, savePokerQuality } from '../model/pokerQuality';
 import { loadPokerLighting, savePokerLighting } from '../model/pokerLighting';
 import { loadFridgeAccess } from '../model/pokerCabinet';
+import { defaultPreviewAppearance } from '../model/pokerPreviewAppearance';
 
 vi.mock('../scene/avatars/pokerPreviewAvatar', () => ({
   loadPreviewAvatarModels: async () => {}, releasePreviewAvatarModels: () => {},
@@ -41,6 +42,24 @@ it('keeps first person, character and exit accessible with the Controls menu clo
   expect(actions.getByRole('button', { name: 'Exit 3D' })).toBeVisible();
   fireEvent.click(actions.getByRole('button', { name: 'First-person view' }));
   expect(setFirstPerson).toHaveBeenCalledWith(true);
+});
+
+it('lets keyboard players use a present and only announces their own new hat', async () => {
+  const props = { workspace: { current: null }, onUnavailable: vi.fn(), pending: false, onCommand: vi.fn() };
+  const room = makeRoom([null, null]);
+  const hat = { ...defaultPreviewAppearance, santaHat: true };
+  room.players[1].appearance = hat;
+  const view = render(<PokerRoom3D {...props} room={room} christmas />);
+  const present = await screen.findByRole('button', { name: 'Wrapped present' });
+  expect(screen.queryByText(/Santa hat/)).toBeNull();
+  fireEvent.click(present);
+  expect(props.onCommand).toHaveBeenCalledWith('santa-hat');
+  const players = [{ ...room.players[0], appearance: hat }, room.players[1]];
+  view.rerender(<PokerRoom3D {...props} room={{ ...room, players }} christmas />);
+  expect(screen.getByText('Santa hat equipped')).toHaveAttribute('role', 'status');
+  view.rerender(<PokerRoom3D {...props} room={room} christmas={false} />);
+  expect(screen.queryByRole('button', { name: 'Wrapped present' })).toBeNull();
+  expect(screen.queryByText(/Santa hat/)).toBeNull();
 });
 
 it('updates graphics on the active scene, remembers the setting locally and restores focus on Escape', async () => {

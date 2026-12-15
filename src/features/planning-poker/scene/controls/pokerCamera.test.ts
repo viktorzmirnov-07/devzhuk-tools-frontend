@@ -11,9 +11,9 @@ canvas.hasPointerCapture = () => false;
 const camera = new PerspectiveCamera();
 let input: ReturnType<typeof createPokerCamera>;
 
-const mount = () => {
+const mount = (frameTree?: () => boolean) => {
   document.body.append(canvas);
-  input = createPokerCamera(camera, canvas, document.createElement('div'), () => {});
+  input = createPokerCamera(camera, canvas, document.createElement('div'), () => {}, undefined, frameTree);
   input.resize(800, 600);
 };
 
@@ -111,6 +111,21 @@ it('retains orbit pinch zoom and resumes one-finger rotation without jumping', (
   pointer('pointermove', 'touch', 300, 210, 2);
   expect(camera.position.y).toBeLessThan(heightAfterZoom);
   pointer('pointerup', 'touch', 300, 210, 2);
+});
+
+it('frames the Christmas tree on a phone and preserves an orbit chosen by the player', () => {
+  let winter = true;
+  mount(() => winter);
+  input.resize(390, 650, 118, 12, baseTableHalfWidth, true);
+  camera.updateMatrixWorld();
+  const star = new Vector3(2.70, floorHeight + 2.32, -2.65).project(camera);
+  expect(Math.abs(star.x)).toBeLessThan(.96);
+  expect(Math.abs(star.y)).toBeLessThan(.96);
+  drag('mouse', 35, 7);
+  const preferred = camera.getWorldDirection(new Vector3());
+  winter = false;
+  input.resize(412, 700, 118, 12, baseTableHalfWidth, true);
+  expect(camera.getWorldDirection(new Vector3()).distanceTo(preferred)).toBeLessThan(.000001);
 });
 
 it('frames an expanded table lengthwise in portrait and keeps a player’s chosen angle when another leaf opens', () => {

@@ -3,8 +3,9 @@ import BookmarkOutlined from '@mui/icons-material/BookmarkOutlined';
 import BookmarkBorder from '@mui/icons-material/BookmarkBorder';
 import DeleteOutline from '@mui/icons-material/DeleteOutlined';
 import Shuffle from '@mui/icons-material/Shuffle';
-import { useId, useRef, useState } from 'react';
-import { previewAppearanceOptions, samePokerAppearance, switchCharacterLook, wardrobeChoices,
+import { useEffect, useId, useRef, useState } from 'react';
+import { subscribePokerChristmas } from '../../model/pokerChristmas';
+import { previewAppearanceOptions, samePokerAppearance, switchCharacterLook, wardrobeChoices, withoutSantaHat,
   type AppearanceField, type PreviewAppearance } from '../../model/pokerPreviewAppearance';
 import { loadSavedLooks, shuffleLook, updateSavedLook } from '../../model/pokerSavedLooks';
 import PokerWardrobePortrait from './PokerWardrobePortrait';
@@ -23,10 +24,11 @@ type Section = keyof typeof sections | 'Saved';
 
 const savedLookInfo = (look: PreviewAppearance) => {
   const outfit = previewAppearanceOptions.outfit.find(option => option.id === look.outfit)!;
-  const label = (field: AppearanceField) => wardrobeChoices(field, look.model).find(option => option.id === look[field])?.label;
+  const label = (field: AppearanceField) => field === 'hat' && look.santaHat ? 'Santa hat'
+    : wardrobeChoices(field, look.model).find(option => option.id === look[field])?.label;
   const name = outfit.label + ' ' + label('garment')?.toLowerCase();
   const details = (['hair', 'hairColor', 'skin', 'hat', 'glasses', 'beard'] as const)
-    .filter(field => look[field] !== 'none').map(label).join(' · ');
+    .filter(field => look[field] !== 'none' || (field === 'hat' && look.santaHat)).map(label).join(' · ');
   return { name, details, swatch: outfit.color };
 };
 
@@ -42,6 +44,11 @@ const PokerAppearanceFields = ({ appearance, onChange }: {
   const { model } = appearance;
   const isSaved = saved.some(look => samePokerAppearance(appearance, look));
 
+  useEffect(() => subscribePokerChristmas(() => {
+    setSaved(loadSavedLooks());
+    looks.current = {};
+  }), []);
+
   const applyLook = (look: PreviewAppearance) => {
     if (model !== look.model) looks.current[model] = appearance;
     onChange(look);
@@ -54,17 +61,22 @@ const PokerAppearanceFields = ({ appearance, onChange }: {
   };
 
   const choices = (field: AppearanceField) => {
+    const festive = field === 'hat' && appearance.santaHat;
     const options = wardrobeChoices(field, model);
     const colors = field === 'skin' || field === 'outfit' || field === 'hairColor';
     const selected = options.find(option => option.id === appearance[field]);
     return <FormControl component="fieldset" key={field}>
       <FormLabel component="legend" id={id + field}>{labels[field]}{colors && <small> {selected?.label}</small>}</FormLabel>
-      <RadioGroup row name={id + field} aria-labelledby={id + field} value={appearance[field]}
+      <RadioGroup row name={id + field} aria-labelledby={id + field} value={festive ? 'santa' : appearance[field]}
         className={colors ? 'appearance-swatches' : 'appearance-choices'} onChange={(_, value) => {
           if (field === 'model' && (value === 'regular' || value === 'guest')) {
             applyLook(looks.current[value] ?? switchCharacterLook(appearance, value));
+          } else if (field === 'hat') {
+            if (value !== 'santa') onChange({ ...withoutSantaHat(appearance), hat: value as PreviewAppearance['hat'] });
           } else onChange({ ...appearance, [field]: value });
         }}>
+        {festive && <Radio value="santa" title="Santa hat" icon={<span>Santa hat</span>} checkedIcon={<span>Santa hat</span>}
+          slotProps={{ input: { 'aria-label': 'Santa hat' } }} />}
         {options.map(option => {
           const icon = 'color' in option
             ? <span className="appearance-swatch" style={{ backgroundColor: option.color }} />
@@ -73,8 +85,8 @@ const PokerAppearanceFields = ({ appearance, onChange }: {
             slotProps={{ input: { 'aria-label': option.label } }} />;
         })}
       </RadioGroup>
-      {field === 'hair' && appearance.hat !== 'none' &&
-        <Button type="button" className="wardrobe-remove-hat" onClick={() => onChange({ ...appearance, hat: 'none' })}>
+      {field === 'hair' && (appearance.santaHat || appearance.hat !== 'none') &&
+        <Button type="button" className="wardrobe-remove-hat" onClick={() => onChange({ ...withoutSantaHat(appearance), hat: 'none' })}>
           Remove headwear
         </Button>}
     </FormControl>;

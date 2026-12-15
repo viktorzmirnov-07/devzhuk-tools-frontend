@@ -14,12 +14,14 @@ import { cardLength, cardWidth } from './props/pokerPlayingPieces';
 import { releaseMeshes } from './materials/pokerMaterials';
 import { pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
 import { createPokerAvatarFlames } from './effects/pokerAvatarFlames';
+import { setupPokerChristmas } from './christmas/pokerDecorations';
+import { bindPropPointer, createPropPicker } from './controls/pokerRoomPicking';
 import { followPokerDaylight, skyTint } from './controls/pokerDaylight';
 
 type Seat = 0 | 1;
 const sipDuration = 1800;
 
-export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailable?: () => void) => {
+export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailable?: () => void, onPresent = () => {}) => {
   await loadPreviewAvatarModels();
   // Other mounts awaiting the same asset promise can finish acquiring their rigs
   // before the loader releases any unused shared geometry.
@@ -110,6 +112,17 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
     const furniture = makePokerFurniture(scene, invalidate);
     const lounge = buildPokerLounge(scene, invalidate, 'twoSeats');
     cleanup.push(lounge.dispose);
+    const christmas = setupPokerChristmas(scene, furniture, lounge, () => {
+      renderer.shadowMap.needsUpdate = true;
+      invalidate();
+    }, onPresent);
+    cleanup.push(christmas.dispose);
+    const pickGift = createPropPicker(scene, camera, christmas.gifts);
+    cleanup.push(bindPropPointer(canvas, (x, y) => {
+      if (!christmas.isActive()) return null;
+      const rect = canvas.getBoundingClientRect();
+      return pickGift((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
+    }));
     cleanup.push(followPokerDaylight(sky => {
       lounge.setDaylight(sky.daylight, sky.dusk, sky.azimuth);
       windowLight.color.copy(skyTint(0x83baff, 0xffefcf, 0xffad6e, sky));
@@ -206,6 +219,7 @@ export const createPokerPreviewScene = async (viewport: HTMLElement, onUnavailab
         if (progress === 1) sips[seat] = null;
       }
       lounge.updateExterior(camera);
+      christmas.update(time, reduceMotion.matches);
       renderer.render(scene, camera);
       if (sips[0] !== null || sips[1] !== null || (flamesVisible && !reduceMotion.matches)) invalidate();
       else {

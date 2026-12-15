@@ -6,7 +6,9 @@ export const loadSavedLooks = (): PreviewAppearance[] => {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(savedLooksKey) ?? '[]');
     if (!Array.isArray(stored)) return [];
-    return stored.filter(look => look?.model === 'regular' || look?.model === 'guest').map(normalizePokerAppearance);
+    const looks = stored.filter(look => look?.model === 'regular' || look?.model === 'guest').map(normalizePokerAppearance);
+    // Festive and ordinary versions of the same outfit coincide after the event.
+    return [...new Map(looks.map(look => [JSON.stringify(look), look])).values()];
   } catch { return []; }
 };
 
@@ -26,7 +28,7 @@ export const shuffleLook = (look: PreviewAppearance): PreviewAppearance => {
     return options[Math.floor(Math.random() * options.length)]?.id ?? look[field];
   };
   return normalizePokerAppearance({
-    ...look, hair: pick('hair'), hairColor: pick('hairColor'), outfit: pick('outfit'), garment: pick('garment'),
+    ...look, santaHat: false, hair: pick('hair'), hairColor: pick('hairColor'), outfit: pick('outfit'), garment: pick('garment'),
     hat: Math.random() < .4 ? pick('hat') : 'none', glasses: Math.random() < .5 ? pick('glasses') : 'none',
     beard: Math.random() < .5 ? pick('beard') : 'none',
   });

@@ -2,11 +2,13 @@ import { Button, TextField, ThemeProvider } from '@mui/material';
 import { playerNamed } from '../../../app/preferencesSlice';
 import { useToolsDispatch, useToolsSelector } from '../../../app/store';
 import { createToolsTheme } from '../../../app/theme';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { isPokerChristmas, subscribePokerChristmas } from '../model/pokerChristmas';
 import {
-  guestPreviewAppearance, loadPokerAppearance, savePokerAppearance,
+  equipSantaHat, guestPreviewAppearance, loadPokerAppearance, savePokerAppearance, withoutSantaHat,
 } from '../model/pokerPreviewAppearance';
 import PokerAppearanceFields from '../components/wardrobe/PokerAppearanceFields';
+import PokerPresent from '../components/PokerPresent';
 import type { createPokerPreviewScene } from '../scene/pokerPreviewScene';
 import { useKonamiCode } from '../hooks/useKonamiCode';
 import './PokerPreview.css';
@@ -20,7 +22,9 @@ type SceneStatus = 'loading' | 'ready' | 'unavailable';
 const loungeTheme = createToolsTheme('light');
 
 const PokerPreview = ({ onExit }: { onExit?: () => void }) => {
-  const [appearance, setAppearance] = useState(loadPokerAppearance);
+  const [look, setAppearance] = useState(loadPokerAppearance);
+  const christmas = useSyncExternalStore(subscribePokerChristmas, isPokerChristmas);
+  const appearance = useMemo(() => christmas ? look : withoutSantaHat(look), [christmas, look]);
   const [persisted, setPersisted] = useState(false);
   const dispatch = useToolsDispatch();
   const name = useToolsSelector(state => state.preferences.playerName);
@@ -48,7 +52,7 @@ const PokerPreview = ({ onExit }: { onExit?: () => void }) => {
     };
     void import('../scene/pokerPreviewScene').then(async ({ createPokerPreviewScene }) => {
       if (cancelled) return;
-      world = await createPokerPreviewScene(host, unavailable);
+      world = await createPokerPreviewScene(host, unavailable, () => setAppearance(equipSantaHat));
       if (cancelled) { world.dispose(); return; }
       world.setAppearance(1, guestPreviewAppearance);
       scene.current = world;
@@ -140,6 +144,8 @@ const PokerPreview = ({ onExit }: { onExit?: () => void }) => {
                 </div>
               )}
               {sceneStatus === 'ready' && <span className="ppv-orbit-hint">Drag to look around<span> · Arrow keys</span></span>}
+              {sceneStatus === 'ready' && christmas && <PokerPresent equipped={!!appearance.santaHat}
+                onOpen={() => setAppearance(equipSantaHat)} />}
             </div>
             <div className="ppv-seats" aria-live="polite" aria-atomic="true">
               <div>

@@ -72,6 +72,9 @@ const makeDealerFigure = () => {
   const normalMatrix = new Matrix3();
   actor.root.updateMatrixWorld(true);
   const eye = actor.getEye();
+  // Preserve the fitted hat transform when the seated rig is baked away.
+  const headSocket = new Group();
+  headSocket.applyMatrix4(actor.headSocket.matrixWorld);
   const shoulderHeight = actor.root.getObjectByName('UpperArmR')!.getWorldPosition(new Vector3()).y;
   actor.root.traverseVisible(mesh => {
     if (!(mesh instanceof Mesh)) return;
@@ -142,13 +145,14 @@ const makeDealerFigure = () => {
   for (const part of parts) part.dispose();
   figure.castShadow = figure.receiveShadow = true;
   figure.name = 'House dealer in a waistcoat';
-  return { figure, eye };
+  figure.add(headSocket);
+  return { figure, eye, headSocket };
 };
 
 export const createPokerDealer = (scene: Scene, chairTemplate: Group, ceilingY: number) => {
   const station = new Group();
   station.name = 'Dealer station';
-  const { figure, eye } = makeDealerFigure();
+  const { figure, eye, headSocket } = makeDealerFigure();
   figure.position.set(0, floorHeight, dealerZ);
   const chair = chairTemplate.clone();
   chair.visible = true;
@@ -158,7 +162,7 @@ export const createPokerDealer = (scene: Scene, chairTemplate: Group, ceilingY: 
   const scoreboard = makePokerScoreboard(ceilingY);
   scene.add(station, scoreboard.board);
   return {
-    eye, screens: scoreboard.screens, update: scoreboard.update, tick: scoreboard.tick, setLamp: scoreboard.setLamp,
+    eye, headSocket, screens: scoreboard.screens, update: scoreboard.update, tick: scoreboard.tick, setLamp: scoreboard.setLamp,
     dispose() {
       scoreboard.dispose();
       station.removeFromParent();

@@ -7,7 +7,7 @@ export interface RoomProp {
   activate(): void;
 }
 
-export const createPropPicker = (scene: Scene, camera: Camera, props: RoomProp[]) => {
+export const createPropPicker = (scene: Scene, camera: Camera, ...groups: RoomProp[][]) => {
   const ray = new Raycaster();
   const pointer = new Vector2();
   const hits: Intersection[] = [];
@@ -15,7 +15,7 @@ export const createPropPicker = (scene: Scene, camera: Camera, props: RoomProp[]
     ray.setFromCamera(pointer.set(x, y), camera);
     ray.far = Infinity;
     let nearest: RoomProp | null = null;
-    for (const prop of props) {
+    for (const props of groups) for (const prop of props) {
       let parent: Object3D | null = prop.mesh;
       while (parent && parent.visible) parent = parent.parent;
       if (parent) continue;

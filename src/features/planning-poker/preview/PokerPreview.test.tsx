@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithStore as render } from '../../../test/renderWithStore';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import PokerPreview from './PokerPreview';
 import { defaultPreviewAppearance, guestPreviewAppearance } from '../model/pokerPreviewAppearance';
 
@@ -65,6 +65,45 @@ test('takes a name and reapplies the saved character and accessories when the pr
   await user.click(screen.getByRole('button', { name: 'Hair & face' }));
   expect(screen.getByRole('radio', { name: 'Bun' })).toBeChecked();
   expect(screen.queryByRole('radio', { name: 'Handlebar' })).not.toBeInTheDocument();
+});
+
+test('a present equips a hidden Santa hat over the current headwear until it is changed or expires', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-25T12:00:00Z'));
+  onTestFinished(() => { clock.mockRestore(); });
+  localStorage.setItem('planning-poker.name', 'Sam');
+  render(<PokerPreview />);
+  await screen.findByText('Drag to look around');
+  fireEvent.click(screen.getByRole('button', { name: 'Accessories' }));
+  const santa = () => screen.queryByRole('radio', { name: 'Santa hat' });
+  const openPresent = loadScene.mock.calls[0][2];
+  expect(santa()).toBeNull();
+  act(() => openPresent());
+  expect(santa()).toBeChecked();
+  expect(scene.setAppearance).toHaveBeenLastCalledWith(0, { ...defaultPreviewAppearance, santaHat: true });
+  const calls = scene.setAppearance.mock.calls.length;
+  act(() => openPresent());
+  expect(scene.setAppearance).toHaveBeenCalledTimes(calls);
+  fireEvent.click(screen.getByRole('radio', { name: 'Cap' }));
+  expect(santa()).toBeNull();
+  const cap = { ...defaultPreviewAppearance, hat: 'cap' };
+  expect(scene.setAppearance).toHaveBeenLastCalledWith(0, cap);
+  fireEvent.click(screen.getByRole('button', { name: 'Save look' }));
+  act(() => openPresent());
+  expect(scene.setAppearance).toHaveBeenLastCalledWith(0, { ...cap, santaHat: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Save look' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Saved looks' }));
+  expect(screen.getAllByRole('button', { name: /Wear Teal/ })).toHaveLength(2);
+  expect(screen.getByText(/· Santa hat ·/)).toBeVisible();
+  clock.mockReturnValue(Date.parse('2027-01-14T22:00:00Z'));
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(screen.getAllByRole('button', { name: /Wear Teal/ })).toHaveLength(1);
+  expect(screen.queryByText(/Santa hat/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Wrapped present' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Accessories' }));
+  expect(santa()).toBeNull();
+  expect(screen.getByRole('radio', { name: 'Cap' })).toBeChecked();
+  expect(scene.setAppearance).toHaveBeenLastCalledWith(0, cap);
+  expect(JSON.parse(localStorage.getItem('planning-poker.preview-appearance')!)).toEqual(cap);
 });
 
 test('each player sips once per round and only revealed estimates appear at their seats', async () => {

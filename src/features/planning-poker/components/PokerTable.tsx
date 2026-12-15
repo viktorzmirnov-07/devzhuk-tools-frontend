@@ -1,7 +1,7 @@
 import { Alert, Button, Dialog, IconButton, Stack, TextField } from '@mui/material';
 import PersonOutline from '@mui/icons-material/PersonOutlined';
 import Close from '@mui/icons-material/Close';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { RoomState, TableAction } from '../api/pokerApi';
 import type { WorldCommand } from './PokerRoom3D';
 import type { PlayTicTacToe } from '../model/pokerArcade';
@@ -10,8 +10,9 @@ import { getDealerResults } from '../model/pokerRoundResults';
 import { avatarFlamesAge, pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
 import PokerScene from './PokerScene';
 import PokerAppearanceFields from './wardrobe/PokerAppearanceFields';
-import { defaultPreviewAppearance, loadPokerAppearance, normalizePokerAppearance, samePokerAppearance,
-  savePokerAppearance, type PreviewAppearance } from '../model/pokerPreviewAppearance';
+import { defaultPreviewAppearance, equipSantaHat, loadPokerAppearance, normalizePokerAppearance, samePokerAppearance,
+  savePokerAppearance, withoutSantaHat, type PreviewAppearance } from '../model/pokerPreviewAppearance';
+import { isPokerChristmas, subscribePokerChristmas } from '../model/pokerChristmas';
 import './PokerTable.css';
 
 const tableViewKey = 'planning-poker.table-view';
@@ -90,11 +91,18 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
   const mounted = useRef(false);
   const workspace = useRef<HTMLElement>(null);
   const characterButton = useRef<HTMLButtonElement>(null);
-  const myAppearance = room.players.find(player => player.id === room.playerId)?.appearance ?? defaultPreviewAppearance;
-  const displayedRoom = draftAppearance ? {
-    ...room,
-    players: room.players.map(player => player.id === room.playerId ? { ...player, appearance: draftAppearance } : player),
-  } : room;
+  const christmas = useSyncExternalStore(subscribePokerChristmas, isPokerChristmas);
+  const displayedRoom = useMemo(() => {
+    // A quiet table can retain the same snapshot across the January cutoff.
+    if (!draftAppearance && (christmas || !room.players.some(p => p.appearance?.santaHat))) return room;
+    const players = room.players.map(player => {
+      const look = player.id === room.playerId && draftAppearance ? draftAppearance : player.appearance;
+      const appearance = !christmas && look ? withoutSantaHat(look) : look;
+      return appearance === player.appearance ? player : { ...player, appearance };
+    });
+    return { ...room, players };
+  }, [room, draftAppearance, christmas]);
+  const myAppearance = displayedRoom.players.find(player => player.id === room.playerId)?.appearance ?? defaultPreviewAppearance;
   const flames = room.avatarFlames;
   const flamingPlayer = flames && expiredFlameEvent !== flames.id
     && avatarFlamesAge(flames) < pokerAvatarFlameDurationMs ? flames.playerId : null;
@@ -181,6 +189,11 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
   const worldCommand = (action: WorldCommand, vote?: string) => {
     if (action === 'room' || action === 'story' || action === 'players') setPanel(current => current === action ? null : action);
     else if (action === 'vote') onAction('vote', { vote: room.yourVote === vote ? null : vote });
+    else if (action === 'santa-hat') {
+      const current = queuedAppearance.current?.look ?? myAppearance;
+      const next = equipSantaHat(current);
+      if (next !== current) changeLook(next);
+    }
     else if (action === 'backstage') {
       if (pending || reconnecting) return;
       if (panel) closePanel();
@@ -352,7 +365,7 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
         <Button variant="outlined" type="button" autoFocus aria-label="Close character editor" onClick={closeCharacter}>Done</Button>
       </header>
       {appearanceError && <Alert severity="error">{appearanceError}</Alert>}
-      <PokerAppearanceFields appearance={draftAppearance ?? myAppearance} onChange={changeLook} />
+      <PokerAppearanceFields appearance={myAppearance} onChange={changeLook} />
     </section>
   );
   return (
@@ -369,7 +382,7 @@ const PokerTable = ({ room, pending, reconnecting, error, onLeave, onAction, onC
         {editor}
       </Dialog> : editor}
       {show3D ? <PokerScene workspace={workspace} room={displayedRoom} outlierCards={results?.outlierCards} pending={pending || reconnecting} onCommand={worldCommand}
-        activePanel={panel} controlsPanel={controlsPanel} viewActions={viewActions} onPlayTicTacToe={onPlayTicTacToe}
+        christmas={christmas} activePanel={panel} controlsPanel={controlsPanel} viewActions={viewActions} onPlayTicTacToe={onPlayTicTacToe}
         fallback={<>{heading}{standardTable}</>} /> : standardTable}
     </main>
   );

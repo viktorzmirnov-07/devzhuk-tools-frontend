@@ -11,6 +11,7 @@ import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import ZoomInOutlined from '@mui/icons-material/ZoomInOutlined';
 import ZoomOutOutlined from '@mui/icons-material/ZoomOutOutlined';
 import PokerVoteStrip from './PokerVoteStrip';
+import PokerPresent from './PokerPresent';
 import PokerLightingPicker from './PokerLightingPicker';
 import PokerClubView from './PokerClubView';
 import { invitationCode, loadFridgeAccess, saveFridgeAccess, type ClubView } from '../model/pokerCabinet';
@@ -33,6 +34,7 @@ const invitationKeys = [...invitationCode];
 export type { WorldCommand } from '../model/worldCommand';
 
 export interface PokerWorldProps {
+  christmas?: boolean;
   workspace: RefObject<HTMLElement | null>;
   room: RoomState;
   pending: boolean;
@@ -43,7 +45,7 @@ export interface PokerWorldProps {
   viewActions?: ReactNode;
 }
 
-const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, controlsPanel, viewActions, onUnavailable, onPlayTicTacToe }: PokerWorldProps & {
+const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, controlsPanel, viewActions, onUnavailable, onPlayTicTacToe, christmas }: PokerWorldProps & {
   onUnavailable: () => void;
 }) => {
   const viewport = useRef<HTMLDivElement>(null);
@@ -271,6 +273,9 @@ const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, control
           Preparing the 3D table
           <LinearProgress aria-label="Loading the 3D room" />
         </div>}
+        {ready && christmas && <PokerPresent
+          equipped={!!room.players.find(player => player.id === room.playerId)?.appearance?.santaHat}
+          onOpen={() => onCommand('santa-hat')} />}
         {ready && <div className="poker-object-keys" role="group" aria-label="Room objects">
           <Button type="button" disabled={pending} aria-pressed={!room.lightsOff}
             onClick={() => onCommand('lights')}>Room lights</Button>

@@ -30,6 +30,7 @@ export const createPokerCamera = (
   viewport: HTMLElement,
   invalidate: () => void,
   onState?: (state: PokerCameraState) => void,
+  frameTree?: () => boolean,
 ) => {
   const controls = new OrbitControls(camera, canvas);
   controls.target.set(0, tableViewHeight, 0);
@@ -143,9 +144,15 @@ export const createPokerCamera = (
     const extended = MathUtils.smoothstep(tableWidth, baseTableHalfWidth, 2.56);
     const portrait = 1 - MathUtils.smoothstep(width / sceneHeight, .82, 1.16);
     // View a long table more nearly end-on in portrait, using the height of the phone.
-    return new Vector3(1.2 + .85 * extended, 4.5 + 1.3 * extended, 10)
-      .lerp(new Vector3(2.1 + 7.9 * extended, 4.5 + 9.5 * extended, 10 - 6.2 * extended), portrait)
-      .normalize();
+    const direction = new Vector3(1.2 + .85 * extended, 4.5 + 1.3 * extended, 10)
+      .lerp(new Vector3(2.1 + 7.9 * extended, 4.5 + 9.5 * extended, 10 - 6.2 * extended), portrait);
+    // On narrow screens approach from the other end so the tree fits
+    // behind the table without shrinking the seats or changing zoom.
+    if (frameTree?.()) {
+      const wide = direction.x - 2.35 * MathUtils.smoothstep(tableWidth, 2.56, 6.16);
+      direction.x = MathUtils.lerp(-5.7 - 4.3 * extended, wide, MathUtils.smoothstep(width / sceneHeight, .83, 1.72));
+    }
+    return direction.normalize();
   };
 
   const applyLook = () => {

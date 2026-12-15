@@ -190,6 +190,7 @@ export const buildPokerLounge = (parent: Object3D, onTextureReady: () => void, l
   return {
     windowFrame,
     windowPane: exterior.pane,
+    setWinter: exterior.setWinter,
     updateExterior: exterior.updateExterior,
     setDaylight(daylight: number, dusk: number, azimuth = 0) {
       exterior.setDaylight(daylight, dusk, azimuth);

@@ -529,14 +529,15 @@ export const createPreviewAvatar = (
       if (['Hair', 'Hair_Blond'].includes(material.name)) part.visible = role === 'player' && usesImportedHair(next);
     }
     if (!current || next.beard !== current.beard || next.glasses !== current.glasses || next.skin !== current.skin ||
-        next.hairColor !== current.hairColor || next.hat !== current.hat || next.hair !== current.hair) {
+        next.hairColor !== current.hairColor || next.hat !== current.hat || next.hair !== current.hair ||
+        next.santaHat !== current.santaHat) {
       details?.dispose();
-      const key = [variant, next.skin, hair, next.hair, next.hat, next.beard, next.glasses].join('/');
+      const key = [variant, next.skin, hair, next.hair, next.santaHat ? 'santa' : next.hat, next.beard, next.glasses].join('/');
       details = fitAccessory(face, 'Face', key, sculptMaterial, () => makeFaceDetails(next, skin.color, hair, sculptMaterial));
       if (usesImportedHair(next)) crownHeight = variant === 'regular' ? .26 : .28;
       else {
         if (!details.geometry.boundingBox) details.geometry.computeBoundingBox();
-        crownHeight = details.geometry.boundingBox!.max.y;
+        crownHeight = details.geometry.boundingBox!.max.y + (next.santaHat ? .035 : 0);
       }
     }
     if (!current || next.skin !== current.skin) {
@@ -600,7 +601,7 @@ export const createPreviewAvatar = (
   } else setSipProgress(0);
   let disposed = false;
   return {
-    root: seat, setAppearance, setIdle, setSipProgress, setDeparture,
+    root: seat, headSocket: face, setAppearance, setIdle, setSipProgress, setDeparture,
     poseStanding(crew?: 'camera' | 'sound') {
       beginPose();
       cocktail.visible = false;

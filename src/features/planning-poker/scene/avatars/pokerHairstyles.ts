@@ -3,7 +3,7 @@ import type { PreviewAppearance } from '../../model/pokerPreviewAppearance';
 import type { Point, Sculpture } from './pokerPreviewAccessories';
 
 export const usesImportedHair = (look: PreviewAppearance) => {
-  return look.hat === 'none' && (look.model === 'regular' ? look.hair === 'waves' : look.hair === 'quiff');
+  return !look.santaHat && look.hat === 'none' && (look.model === 'regular' ? look.hair === 'waves' : look.hair === 'quiff');
 };
 
 // Five radii, forehead through nape, sampled on the man's source scalp. The
@@ -32,7 +32,7 @@ const cropRadius = (y: number, a: number) => {
 export const sculptHair = (s: Sculpture, look: PreviewAppearance, skin: string, hairColor: string) => {
   const style = look.hair;
   const long = style === 'bob' || style === 'waves';
-  const covered = !['none', 'visor', 'headphones'].includes(look.hat);
+  const covered = look.santaHat || !['none', 'visor', 'headphones'].includes(look.hat);
   const curly = style === 'curls' && !covered;
   const swept = style === 'pixie' || style === 'side-part' || style === 'quiff';
   const base = new Color(hairColor), sheen = base.clone().lerp(new Color('#f3d4ab'), .09);

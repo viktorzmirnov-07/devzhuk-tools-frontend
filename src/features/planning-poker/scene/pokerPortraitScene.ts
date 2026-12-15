@@ -42,8 +42,10 @@ export const createWardrobePortrait = async (host: HTMLElement, onLoss: () => vo
       drawnWidth = width; drawnHeight = height;
     }
     const aspect = width / height;
-    const tallHat = lastLook?.hat === 'pom-beanie';
-    const halfHeight = closeUp ? Math.max(tallHat ? .29 : .242, .235 / aspect) : Math.max(.395, .315 / aspect);
+    const tallHat = lastLook?.santaHat || lastLook?.hat === 'pom-beanie';
+    const headHeight = lastLook?.santaHat ? .33 : tallHat ? .29 : .242;
+    const halfHeight = closeUp ? Math.max(headHeight, .235 / aspect)
+      : Math.max(lastLook?.santaHat ? .435 : .395, .315 / aspect);
     camera.left = -halfHeight * aspect;
     camera.right = halfHeight * aspect;
     camera.top = halfHeight;
@@ -51,7 +53,7 @@ export const createWardrobePortrait = async (host: HTMLElement, onLoss: () => vo
     camera.updateProjectionMatrix();
     const focus = avatar.getEye();
     focus.y -= closeUp ? 0 : .145;
-    if (tallHat) focus.y += .035;
+    if (tallHat) focus.y += lastLook?.santaHat ? .083 : .035;
     focus.z -= .112;
     camera.position.set(focus.x + Math.sin(angle) * 2.4, focus.y + .14, focus.z + Math.cos(angle) * 2.4);
     camera.lookAt(focus);

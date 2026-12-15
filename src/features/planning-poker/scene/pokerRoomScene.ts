@@ -17,6 +17,7 @@ import type { PokerQuality } from '../model/pokerQuality';
 import type { PokerLighting } from '../model/pokerLighting';
 import { avatarFlamesAge, pokerAvatarFlameDurationMs } from '../model/pokerAvatarFlames';
 import { createPokerAvatarFlames } from './effects/pokerAvatarFlames';
+import { setupPokerChristmas } from './christmas/pokerDecorations';
 import { createConfetti } from './effects/pokerConfetti';
 import { createSeatFurnitureBatches, PokerAvatar } from './avatars/pokerAvatar';
 import { createDepartureRoute, type DepartureRoute } from './avatars/pokerDeparture';
@@ -195,6 +196,12 @@ export const createPokerRoom3D = (
   const cardSet = createVoteCards(scene, furniture.cardBack);
   let cardsDirty = false;
   const dealer = createPokerDealer(scene, furniture.chair, roomCeilingY);
+  const christmas = setupPokerChristmas(scene, furniture, environment, () => {
+    renderer.shadowMap.needsUpdate = true;
+    invalidate();
+  }, () => onCommand('santa-hat'), {
+    walls: environment.walls, fridge: environment.fridge.target, headSocket: dealer.headSocket,
+  });
   const seats: ReturnType<typeof makeSeat>[] = [];
   let halfWidth = baseTableHalfWidth;
   const sipDuration = 1800;
@@ -321,7 +328,7 @@ export const createPokerRoom3D = (
   const cameraInput = createPokerCamera(camera, canvas, viewport, () => {
     cameraMoved = true;
     invalidate();
-  }, onCameraState);
+  }, onCameraState, christmas.isActive);
   const spider = createCornerSpider(scene, environment.coffeeWall, () =>
     seats.find(seat => seat.id === localPlayerId)?.actor.getEye() ?? null);
   const touchSpider = () => {
@@ -339,7 +346,7 @@ export const createPokerRoom3D = (
     { mesh: environment.lightSwitch, activate: () => onCommand('lights') },
     { mesh: environment.windowPane, doubleTap: true, activate: () => onCommand('window-cleaner') },
     { mesh: spider.target, activate: touchSpider },
-  ]);
+  ], christmas.gifts);
   const releasePropPointer = bindPropPointer(canvas, (x, y) => {
     if (commandsPending) return null;
     const strip = voteStrip.getBoundingClientRect();
@@ -369,6 +376,7 @@ export const createPokerRoom3D = (
       renderer.shadowMap.needsUpdate = true;
       furniture.setHalfWidth(halfWidth);
       environment.setHalfWidth(halfWidth);
+      christmas.fit(halfWidth);
       pendants.fit(halfWidth);
       fitShadows(halfWidth);
       for (const seat of seats) {
@@ -529,6 +537,7 @@ export const createPokerRoom3D = (
     const renderCamera = club.update(now, motion.matches, width, height)
       ?? arcade.update(now, motion.matches, width, height);
     const doorMoving = environment.update(renderCamera, now);
+    christmas.update(now, motion.matches, renderCamera);
     const spiderMoving = spider.update(now, camera, cameraInput.firstPerson, motion.matches);
     const cleanerVisiting = environment.updateWindowCleaner(now, motion.matches);
     if (seatingChanged) {
@@ -859,6 +868,7 @@ export const createPokerRoom3D = (
       avatarFlames.dispose();
       confetti?.dispose();
       seatFurniture.dispose();
+      christmas.dispose();
       dealer.dispose();
       chipSet.dispose();
       cardSet.dispose();

@@ -8,6 +8,7 @@ import { loadPreviewAvatarModels, releasePreviewAvatarModels } from '../avatars/
 import { pokerDaylight, windowDirection } from '../controls/pokerDaylight';
 import { createPropPicker } from '../controls/pokerRoomPicking';
 import { createPokerClub } from '../controls/pokerClub';
+import { setupPokerChristmas } from '../christmas/pokerDecorations';
 import { releaseMeshes } from '../materials/pokerMaterials';
 import * as fabric from '../materials/pokerWardrobeFabric';
 import { daylightShadowLayer, makePokerEnvironment, pendantRailY, roomCeilingY, roomHalfDepth, roomHalfWidth } from './pokerEnvironment';
@@ -184,6 +185,115 @@ it('admits sunlight only through the window when the camera cuts away the room a
       expect(trace(new Vector3(side * width, 1.5, 0), hour)).toBeCloseTo(1);
     }
   }
+});
+
+const christmasRoom = () => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  vi.setSystemTime(new Date('2026-12-14T21:59:59Z'));
+  const { scene, environment, city } = room();
+  const furniture = makePokerFurniture(scene, noop);
+  const headSocket = new Object3D();
+  scene.add(headSocket);
+  const onPresent = vi.fn();
+  const season = setupPokerChristmas(scene, furniture, environment, noop, onPresent, {
+    walls: environment.walls, fridge: environment.fridge.target, headSocket,
+  });
+  onTestFinished(season.dispose);
+  return { scene, environment, city, furniture, season, onPresent };
+};
+
+it('picks only the visible parcels and removes their targets when Christmas ends', () => {
+  const { scene, environment, season, onPresent } = christmasRoom();
+  const camera = new PerspectiveCamera(44, 1.85, .01, 30);
+  const pick = createPropPicker(scene, camera, [], season.gifts);
+  expect(season.gifts).toHaveLength(0);
+  vi.advanceTimersByTime(1000);
+  const tree = scene.getObjectByName('Christmas tree and presents')!;
+  camera.position.set(.58, 3.44, 4.85);
+  camera.lookAt(0, 1.26, 0);
+  camera.updateMatrixWorld();
+  environment.update(camera, 0);
+  season.update(0, true, camera);
+  scene.updateMatrixWorld();
+  const parcel = tree.localToWorld(new Vector3(.42, .13, .57)).project(camera);
+  const branches = tree.localToWorld(new Vector3(0, 1.5, 0)).project(camera);
+  expect(pick(branches.x, branches.y)).toBeNull();
+  const gift = pick(parcel.x, parcel.y);
+  expect(gift?.mesh.name).toBe('Presents under the tree');
+  gift?.activate();
+  expect(onPresent).toHaveBeenCalledOnce();
+  tree.visible = false;
+  expect(pick(parcel.x, parcel.y)).toBeNull();
+  tree.visible = true;
+  vi.advanceTimersByTime(31 * 86400000);
+  expect(season.gifts).toHaveLength(0);
+  expect(pick(parcel.x, parcel.y)).toBeNull();
+});
+
+it('keeps the window, book, fridge, light switch and arcade games clickable at Christmas', () => {
+  const { scene, environment, season } = christmasRoom();
+  vi.advanceTimersByTime(1000);
+  const camera = new PerspectiveCamera(45, 1.8, .01, 30);
+  const targets = [environment.windowPane, environment.secretLever, environment.fridge.hit,
+    environment.lightSwitch, ...Object.values(environment.arcadeFrames)];
+  const pick = createPropPicker(scene, camera, targets.map(mesh => ({ mesh, activate: noop })));
+  for (const target of targets) {
+    camera.position.copy(target.localToWorld(new Vector3(0, 0, 1.9)));
+    camera.lookAt(target.getWorldPosition(new Vector3()));
+    camera.updateMatrixWorld();
+    environment.update(camera, 0);
+    season.update(0, true, camera);
+    scene.updateMatrixWorld();
+    expect(pick(0, 0)?.mesh === target, target.name).toBe(true);
+  }
+});
+
+it('sets up and removes Christmas in the live room without replacing the table or its shared texture', () => {
+  const { scene, environment, city, furniture, season } = christmasRoom();
+  const { cardBack } = furniture, print = cardBack.image;
+  const winter = environment.windowPane.material.uniforms.winter;
+  const names = ['Christmas tree and presents', 'Library garlands and stockings', 'Christmas fireplace',
+    'Woven star rug', 'Peppermint canes and wrapped sweets', 'Dealer Santa hat', 'Gingerbread house', 'Snow outside the window'];
+  expect(names.every(name => !scene.getObjectByName(name))).toBe(true);
+  expect(winter.value).toBe(false);
+  vi.advanceTimersByTime(1000);
+  expect(names.every(name => scene.getObjectByName(name))).toBe(true);
+  expect(furniture.cardBack).toBe(cardBack);
+  expect(cardBack.image).not.toBe(print);
+  expect(winter.value).toBe(true);
+  expect((city.material as ShaderMaterial).uniforms.winter.value).toBe(true);
+  const snow = scene.getObjectByName('Snow outside the window') as Mesh;
+  const fire = scene.getObjectByName('Flames in the grate') as Mesh;
+  const clock = (snow.material as ShaderMaterial).uniforms.seconds;
+  expect((fire.material as ShaderMaterial).uniforms.seconds).toBe(clock);
+  const releaseSnow = vi.spyOn(snow.geometry, 'dispose');
+  const camera = new PerspectiveCamera();
+  const tree = scene.getObjectByName('Christmas tree and presents')!;
+  camera.position.set(4.46, 1.73, -2.91);
+  season.update(2345, false, camera);
+  expect(clock.value).toBe(2.345);
+  expect(tree.visible).toBe(false);
+  camera.position.set(0, 1.25, 1);
+  season.update(3000, true, camera);
+  expect(clock.value).toBe(0);
+  expect(tree.visible).toBe(true);
+  const rug = scene.getObjectByName('Woven star rug') as Mesh;
+  for (const seat of [0, 31, 5]) {
+    const width = tableHalfWidth(seat);
+    environment.setHalfWidth(width);
+    season.fit(width);
+    expect(tree.position.x - width).toBeGreaterThan(1.3);
+    rug.geometry.computeBoundingBox();
+    expect(rug.geometry.boundingBox!.max.x - width).toBeCloseTo(1.04, 1);
+  }
+  vi.setSystemTime(new Date('2027-01-14T22:00:00Z'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(names.every(name => !scene.getObjectByName(name))).toBe(true);
+  expect(cardBack.image).toBe(print);
+  expect(winter.value).toBe(false);
+  expect((city.material as ShaderMaterial).uniforms.winter.value).toBe(false);
+  expect(releaseSnow).toHaveBeenCalledOnce();
 });
 
 it('syncs apartment windows, sky and reading lamp without overriding the light switch', () => {

@@ -46,6 +46,28 @@ it('shares matching fittings while keeping eyes and fades independent and releas
 });
 
 it.each([defaultPreviewAppearance, guestPreviewAppearance])(
+  'fits the Santa hat to the $model head without changing another avatar or its original headwear',
+  look => {
+    const player = createPreviewAvatar(look, look.model), peer = createPreviewAvatar(look, look.model);
+    onTestFinished(player.dispose);
+    onTestFinished(peer.dispose);
+    const geometry = (avatar: typeof player) => (avatar.root.getObjectByName('Face') as Mesh).geometry;
+    const original = geometry(peer);
+    expect(geometry(player)).toBe(original);
+    const label = player.placeAboveHead(new Vector3());
+    player.setAppearance({ ...look, santaHat: true });
+    const fitted = geometry(player);
+    expect(fitted).not.toBe(original);
+    expect(fitted.boundingBox!.max.y).toBeGreaterThan(.39);
+    expect(player.placeAboveHead(new Vector3()).y).toBeGreaterThan(label.y + .08);
+    expect(geometry(peer)).toBe(original);
+    player.setAppearance(look);
+    expect(geometry(player)).toBe(original);
+    expect(player.placeAboveHead(new Vector3()).y).toBeCloseTo(label.y);
+  },
+);
+
+it.each([defaultPreviewAppearance, guestPreviewAppearance])(
   'keeps the $model silhouette inside the culling bounds through changing poses',
   look => {
     const avatar = createPreviewAvatar(look, look.model);

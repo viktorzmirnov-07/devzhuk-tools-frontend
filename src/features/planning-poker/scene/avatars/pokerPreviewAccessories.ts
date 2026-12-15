@@ -5,6 +5,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PreviewAppearance } from '../../model/pokerPreviewAppearance';
 import { sculptHair, usesImportedHair } from './pokerHairstyles';
+import { sculptSantaHat } from '../christmas/pokerSantaHat';
 
 export type Point = [number, number, number];
 const origin: Point = [0, 0, 0];
@@ -289,6 +290,7 @@ const capBill = (s: Sculpture, reach: number, color: string, thread: string) => 
 const sculptHeadwear = (s: Sculpture, look: PreviewAppearance, skin: string, hair: string) => {
   const hat = look.hat;
   sculptHair(s, look, skin, hair);
+  if (look.santaHat) return sculptSantaHat(s, Math.PI / 4);
   if (hat === 'beanie' || hat === 'pom-beanie') {
     const pom = hat === 'pom-beanie';
     const yarn = pom ? '#943c43' : knit;

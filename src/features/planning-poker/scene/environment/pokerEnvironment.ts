@@ -507,6 +507,8 @@ export const makePokerEnvironment = (scene: Scene, invalidate: () => void) => {
       if (arcade.setBoard(board)) invalidate();
     },
     setDaylight: lounge.setDaylight,
+    setWinter: lounge.setWinter,
+    walls: { library: north.group, entry: south.group, coffee: west.group, banquette: east.group },
     windowPane: lounge.windowPane,
     playWindowCleaner: lounge.windowCleaner.play,
     updateWindowCleaner: lounge.windowCleaner.update,
