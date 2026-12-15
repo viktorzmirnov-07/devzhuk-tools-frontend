@@ -46,6 +46,33 @@ it('spends fewer pixels and shadow passes on mobile and in performance mode', ()
   expect(pokerGraphics('high', true).shadowSize).toBeGreaterThan(pokerGraphics('balanced', true).shadowSize);
 });
 
+it('ignores isolated late draws, tab suspension and intentional idle delays', () => {
+  const setBuffer = vi.fn();
+  const resolution = createPokerRenderResolution(4_194_304, 8192, setBuffer);
+  resolution.resize(1440, 900, 2);
+  let time = 0;
+  for (const overrun of [15, 230, 16, 55, 55, 55, 55, 45000, 55, 55, 55, 55, 10]) {
+    time += 62.5 + overrun;
+    resolution.frame(time, false, overrun);
+  }
+  expect(setBuffer).toHaveBeenCalledTimes(1);
+});
+
+it('lowers only auto quality on sustained idle pressure and recovers after a stable interval', () => {
+  for (const adaptive of [true, false]) {
+    const setBuffer = vi.fn();
+    const resolution = createPokerRenderResolution(4_194_304, 8192, setBuffer, adaptive);
+    resolution.resize(1280, 800, 2);
+    for (let i = 1; i <= 5; i++) resolution.frame(i * 125, false, 62.5);
+    expect(setBuffer).toHaveBeenLastCalledWith(1280, 800, adaptive ? 1.52 : 2);
+    expect(resolution.needsRestFrame).toBe(false);
+    for (let i = 0; i < 150; i++) resolution.frame(705 + i * 80, false, 17.5);
+    expect(setBuffer).toHaveBeenCalledTimes(adaptive ? 2 : 1);
+    resolution.frame(12705, false, 17.5);
+    expect(setBuffer).toHaveBeenLastCalledWith(1280, 800, 2);
+  }
+});
+
 it('can reduce the automatic budget even when a 4K monitor starts below a 1x render scale', () => {
   const setBuffer = vi.fn();
   const resolution = createPokerRenderResolution(4_194_304, 8192, setBuffer);

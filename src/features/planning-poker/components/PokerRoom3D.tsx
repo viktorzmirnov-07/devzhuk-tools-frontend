@@ -13,8 +13,8 @@ import ZoomOutOutlined from '@mui/icons-material/ZoomOutOutlined';
 import PokerVoteStrip from './PokerVoteStrip';
 import PokerPresent from './PokerPresent';
 import PokerLightingPicker from './PokerLightingPicker';
-import PokerClubView from './PokerClubView';
-import { invitationCode, loadFridgeAccess, saveFridgeAccess, type ClubView } from '../model/pokerCabinet';
+import PokerClubView, { FridgeUnlocked } from './PokerClubView';
+import { loadFridgeAccess, saveFridgeAccess, type ClubView } from '../model/pokerCabinet';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import PokerArcade from '../arcade/PokerArcade';
 import { arcadeGames, playerMark, playerMatch, type ArcadeGame, type PlayTicTacToe } from '../model/pokerArcade';
@@ -27,9 +27,7 @@ import type { WorldCommand } from '../model/worldCommand';
 import { getDealerResults } from '../model/pokerRoundResults';
 import PokerVoteBreakdown from './PokerVoteBreakdown';
 import { usePokerFullscreen } from '../hooks/usePokerFullscreen';
-import { useKonamiCode, useRoomCode } from '../hooks/useKonamiCode';
-
-const invitationKeys = [...invitationCode];
+import { useInvitationCode, useKonamiCode } from '../hooks/useKonamiCode';
 
 export type { WorldCommand } from '../model/worldCommand';
 
@@ -64,6 +62,8 @@ const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, control
   const [game, setGame] = useState<ArcadeGame | null>(null);
   const [visitedArcade, setVisitedArcade] = useState(false);
   const [fridgeUnlocked, setFridgeUnlocked] = useState(loadFridgeAccess);
+  const [showUnlock, setShowUnlock] = useState(false);
+  const unlockTimer = useRef<number>(undefined);
   const [club, setClub] = useState<ClubView | null>(null);
   const match = playerMatch(room.ticTacToe, room.playerId);
   const myTurn = match && match.turn === playerMark(match, room.playerId);
@@ -79,10 +79,17 @@ const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, control
   const results = useMemo(() => getDealerResults(room), [room]);
   const atTable = ready && !activePanel && !menu && !game && !club;
   useKonamiCode(atTable, () => onCommand('avatar-flames'));
-  useRoomCode(invitationKeys, atTable && !fridgeUnlocked, () => {
-    saveFridgeAccess();
-    setFridgeUnlocked(true);
+  useInvitationCode(atTable || (ready && club === 'note'), () => {
+    if (!fridgeUnlocked) {
+      saveFridgeAccess();
+      setFridgeUnlocked(true);
+    }
+    // Let an already unlocked player confirm their access by entering the code again.
+    window.clearTimeout(unlockTimer.current);
+    setShowUnlock(true);
+    unlockTimer.current = window.setTimeout(() => setShowUnlock(false), 3500);
   });
+  useEffect(() => () => window.clearTimeout(unlockTimer.current), []);
 
   useLayoutEffect(() => {
     if (ready) scene.current?.focusClub(club, fridgeUnlocked);
@@ -130,7 +137,7 @@ const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, control
     let closed = false;
     // Shared assets can finish loading after the player has switched to 2D,
     // or while a newer room snapshot is arriving.
-    void loadPreviewAvatarModels().then(() => {
+    void loadPreviewAvatarModels().then(async () => {
       if (closed) {
         window.setTimeout(releasePreviewAvatarModels, 0);
         return;
@@ -144,7 +151,8 @@ const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, control
         (names, version) => setDeparture({ version, message: names.join(', ') + ' left the room.' }),
         latest.current.quality, latest.current.lighting);
       scene.current.update(latest.current.room, latest.current.pending);
-      setReady(true);
+      await scene.current.prepare();
+      if (!closed) setReady(true);
     }).catch(() => { if (!closed) onUnavailable(); });
 
     return () => {
@@ -268,7 +276,10 @@ const PokerRoom3D = ({ workspace, room, pending, onCommand, activePanel, control
           {myTurn ? 'Your turn' : match.result ? 'Match over' : 'Tic-tac-toe'}
         </Button>}
         {visitedArcade && <PokerArcade game={game} room={room} viewport={viewport} onPlay={onPlayTicTacToe} onExit={() => setGame(null)} />}
-        {ready && club && <PokerClubView view={club} onExit={() => setClub(null)} />}
+        {ready && club && <PokerClubView view={club} fridgeUnlocked={fridgeUnlocked} onExit={() => setClub(null)} />}
+        <div className="poker-fridge-notice" role="status">
+          {showUnlock && atTable && <FridgeUnlocked />}
+        </div>
         {!ready && <div className="poker-room-loading" role="status">
           Preparing the 3D table
           <LinearProgress aria-label="Loading the 3D room" />

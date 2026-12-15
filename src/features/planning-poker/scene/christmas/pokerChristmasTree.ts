@@ -122,5 +122,5 @@ export const makeChristmasTree = (clock: ChristmasClock) => {
   const light = new PointLight(0xffb058, 1.12, 2.75, 2);
   light.position.set(-.14, 1.24, 1.03);
   tree.add(light);
-  return { tree, presents };
+  return { tree, presents, light };
 };

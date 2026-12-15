@@ -366,6 +366,9 @@ export const makePokerEnvironment = (scene: Scene, invalidate: () => void) => {
   lounge.windowFrame?.scale(libraryScale, libraryScale, libraryScale)
     .translate(0, libraryBase - height / 2, -loungeWindow.z * libraryScale - roomHalfDepth);
   north.group.add(libraryFurnishings);
+  // Cutting away a wall must not change the light count and force Three to
+  // compile a different lighting program for every material in the room.
+  scene.attach(lounge.lampGlow);
 
   const ceiling = new Group();
   ceiling.name = 'Coffered ceiling';

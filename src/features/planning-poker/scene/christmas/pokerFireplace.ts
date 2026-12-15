@@ -104,5 +104,5 @@ export const makeFireplace = (clock: ChristmasClock) => {
   const glow = new PointLight(0xff7128, 1.65, 2.6, 2);
   glow.position.set(0,.52,.55);
   hearth.add(fire(clock), glow);
-  return hearth;
+  return { hearth, glow };
 };

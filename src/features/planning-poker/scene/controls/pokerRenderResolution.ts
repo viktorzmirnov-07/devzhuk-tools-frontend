@@ -13,12 +13,19 @@ export const pokerGraphics = (quality: PokerQuality, mobile: boolean) => {
   }
 };
 
-/** Lower resolution on sustained slow motion frames, then recover when the camera settles. */
+/** Adapt to sustained pressure, accounting for the deliberate pause between idle draws. */
 export const createPokerRenderResolution = (pixelBudget: number, maxDimension: number,
   setBuffer: (width: number, height: number, pixelRatio: number) => void,
   adaptive = true) => {
   let width = 0, height = 0, fullRatio = 1, drawnRatio = 0;
   let previousActiveFrame = -Infinity, lastMotion = -Infinity, slowFrames = 0;
+  let restRatio = 1, lateIdleFrames = 0, stableIdleSince = 0;
+
+  const lowerRatio = (ratio: number) => {
+    // A 1x laptop can also be GPU-bound. Keep a readable floor for small screens.
+    const floor = Math.min(fullRatio, Math.max(.72 * Math.min(1, fullRatio), 360 / Math.min(width, height)));
+    return Math.max(floor, ratio * .76);
+  };
 
   const apply = (ratio: number) => {
     if (ratio === drawnRatio) return;
@@ -30,30 +37,46 @@ export const createPokerRenderResolution = (pixelBudget: number, maxDimension: n
     resize(w: number, h: number, dpr: number) {
       const ratio = Math.min(dpr, 3, Math.sqrt(pixelBudget / (w * h)), maxDimension / Math.max(w, h));
       if (w === width && h === height && ratio === fullRatio) return false;
-      width = w; height = h; fullRatio = ratio; drawnRatio = 0;
-      previousActiveFrame = -Infinity;
-      slowFrames = 0;
+      width = w; height = h; restRatio = fullRatio = ratio; drawnRatio = 0;
+      previousActiveFrame = lastMotion = -Infinity;
+      slowFrames = lateIdleFrames = stableIdleSince = 0;
       apply(fullRatio);
       return true;
     },
-    frame(now: number, active: boolean) {
+    frame(now: number, active: boolean, idleOverrunMs?: number) {
       if (!width || !adaptive) return;
-      if (!active) {
-        previousActiveFrame = -Infinity;
-        slowFrames = 0;
-        if (now - lastMotion > 350) apply(fullRatio);
-      } else {
+      if (active) {
+        lateIdleFrames = stableIdleSince = 0;
         const interval = now - previousActiveFrame;
         previousActiveFrame = lastMotion = now;
         slowFrames = interval > 35 && interval < 300 ? slowFrames + 1 : 0;
         if (slowFrames >= 5) {
-          // A 1x laptop can also be GPU-bound. Keep a readable floor for small screens.
-          const floor = Math.min(fullRatio, Math.max(.72 * Math.min(1, fullRatio), 360 / Math.min(width, height)));
-          if (drawnRatio > floor) apply(Math.max(floor, drawnRatio * .76));
+          apply(lowerRatio(drawnRatio));
           slowFrames = 0;
         }
+        return;
       }
+      previousActiveFrame = -Infinity;
+      slowFrames = 0;
+      if (idleOverrunMs === undefined || idleOverrunMs < 0 || idleOverrunMs > 1000) {
+        lateIdleFrames = stableIdleSince = 0;
+      } else if (idleOverrunMs > 45) {
+        stableIdleSince = 0;
+        if (++lateIdleFrames >= 5) {
+          restRatio = lowerRatio(restRatio);
+          lateIdleFrames = 0;
+        }
+      } else {
+        lateIdleFrames = 0;
+        stableIdleSince ||= now;
+        // Give the GPU time to recover before trying a larger framebuffer again.
+        if (restRatio < fullRatio && now - stableIdleSince >= 12000) {
+          restRatio = Math.min(fullRatio, restRatio / .76);
+          stableIdleSince = now;
+        }
+      }
+      if (now - lastMotion > 350) apply(restRatio);
     },
-    get needsRestFrame() { return drawnRatio < fullRatio; },
+    get needsRestFrame() { return drawnRatio < restRatio; },
   };
 };

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { RoomState } from '../api/pokerApi';
 import PokerRoom3D from './PokerRoom3D';
@@ -13,7 +13,7 @@ vi.mock('../scene/avatars/pokerPreviewAvatar', () => ({
 }));
 const { viewSet, setFirstPerson, setQuality, setLighting, createScene } = vi.hoisted(() => {
   const viewSet = vi.fn(), setFirstPerson = vi.fn(), setQuality = vi.fn(), setLighting = vi.fn();
-  const createScene = vi.fn(() => ({ update() {}, dispose() {}, focusArcade: vi.fn(), focusClub: vi.fn(),
+  const createScene = vi.fn(() => ({ prepare: async () => {}, update() {}, dispose() {}, focusArcade: vi.fn(), focusClub: vi.fn(),
     tapPillow: vi.fn(), viewSet, setFirstPerson, setQuality, setLighting }));
   return { viewSet, setFirstPerson, setQuality, setLighting, createScene };
 });
@@ -42,6 +42,24 @@ it('keeps first person, character and exit accessible with the Controls menu clo
   expect(actions.getByRole('button', { name: 'Exit 3D' })).toBeVisible();
   fireEvent.click(actions.getByRole('button', { name: 'First-person view' }));
   expect(setFirstPerson).toHaveBeenCalledWith(true);
+});
+
+it('allows leaving the table during shader preparation without a late fallback to 2D', async () => {
+  const onUnavailable = vi.fn();
+  const dispose = vi.fn();
+  let fail!: (error: Error) => void;
+  const prepare = vi.fn(() => new Promise<void>((_, reject) => { fail = reject; }));
+  const scene = createScene.getMockImplementation()!();
+  createScene.mockReturnValueOnce({ ...scene, prepare, dispose });
+  const view = render(<PokerRoom3D workspace={{ current: null }} room={makeRoom([null])}
+    pending={false} onCommand={vi.fn()} onUnavailable={onUnavailable} />);
+  await act(async () => {});
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: 'First-person view' })).toBeDisabled();
+  view.unmount();
+  expect(dispose).toHaveBeenCalledOnce();
+  await act(async () => { fail(new Error('WebGL context disposed')); });
+  expect(onUnavailable).not.toHaveBeenCalled();
 });
 
 it('lets keyboard players use a present and only announces their own new hat', async () => {
@@ -160,44 +178,77 @@ it('opens the roster from the voting count and keeps the story available', async
   expect(onCommand).toHaveBeenLastCalledWith('story');
 });
 
-it('lets a new visitor unlock the fridge privately at the table, never from a field or the note', async () => {
+it('unlocks privately inside the invitation and remembers it without listening in other dialogs or fields', async () => {
   const type = (target: HTMLElement) => {
     for (const key of '1337') fireEvent.keyDown(target, { key });
   };
   const command = vi.fn();
   const props = { room: makeRoom([null]), workspace: { current: null }, pending: false, onUnavailable: vi.fn(),
     onCommand: command };
-  const initial = render(<><input aria-label="Story" /><PokerRoom3D {...props} /></>);
+  const initial = render(<><input aria-label="Story" /><div role="dialog" aria-label="Other dialog" /><PokerRoom3D {...props} /></>);
   await screen.findByText(/Drag to rotate/);
   expect(screen.queryByText('Note')).toBeNull();
   expect(screen.queryByText('Refrigerator')).toBeNull();
   type(screen.getByLabelText('Story'));
+  type(screen.getByRole('dialog', { name: 'Other dialog' }));
   expect(loadFridgeAccess()).toBe(false);
-  initial.rerender(<><input aria-label="Story" /><PokerRoom3D {...props} room={{ ...props.room, cabinetOpen: true }} /></>);
+  initial.rerender(<><input aria-label="Story" /><div role="dialog" aria-label="Other dialog" />
+    <PokerRoom3D {...props} room={{ ...props.room, cabinetOpen: true }} /></>);
   expect(screen.getByText('Left pillow')).toBeInTheDocument();
   expect(screen.getByText('Right pillow')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Note'));
   const note = screen.getByRole('dialog', { name: 'Personal invitation' });
-  type(note);
   expect(loadFridgeAccess()).toBe(false);
-  fireEvent.click(screen.getByLabelText('Back to table'));
-  type(document.body);
+  expect(within(note).getByRole('status')).toHaveTextContent('Members only');
+  const target = within(note).getByRole('button', { name: 'Back to table' });
+  for (const [key, code] of [['&', 'Digit1'], ['"', 'Digit3'], ['"', 'Digit3'], ['è', 'Digit7']]) {
+    fireEvent.keyDown(target, { key, code });
+  }
   expect(loadFridgeAccess()).toBe(true);
+  expect(within(note).getByRole('status')).toHaveTextContent('Fridge unlocked');
+  fireEvent.click(target);
   initial.unmount();
-  render(<PokerRoom3D {...props} />);
+  render(<PokerRoom3D {...props} room={{ ...props.room, cabinetOpen: true }} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Note' }));
+  expect(within(screen.getByRole('dialog')).getByText('Fridge unlocked')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('Back to table'));
   fireEvent.click(await screen.findByRole('button', { name: 'Refrigerator' }));
   expect(screen.getByRole('dialog', { name: 'Refrigerator' })).toBeVisible();
   expect(command).not.toHaveBeenCalled();
 });
 
-it('accepts the code without opening the second couch or discovering a note first', async () => {
+it('accepts typed digits at the table, confirms access briefly and reconfirms using a keypad', async () => {
   const onCommand = vi.fn();
   render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
     onCommand={onCommand} room={makeRoom([null])} />);
   await screen.findByText(/Drag to rotate/);
-  for (const key of '1337') fireEvent.keyDown(document.body, { key });
+  vi.useFakeTimers();
+  try {
+    for (const key of '1337') fireEvent.keyDown(document.body, { key });
+    expect(loadFridgeAccess()).toBe(true);
+    expect(screen.getByText('Fridge unlocked')).toBeVisible();
+    act(() => { vi.advanceTimersByTime(3600); });
+    expect(screen.queryByText('Fridge unlocked')).toBeNull();
+    for (const digit of '1337') fireEvent.keyDown(document.body, { key: 'Unidentified', code: 'Numpad' + digit });
+    expect(screen.getByText('Fridge unlocked')).toBeVisible();
+    expect(onCommand).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
+it('ignores shortcuts, composition and held keys but allows changing Shift while entering digits', async () => {
+  render(<PokerRoom3D workspace={{ current: null }} onUnavailable={vi.fn()} pending={false}
+    onCommand={vi.fn()} room={makeRoom([null])} />);
+  await screen.findByText(/Drag to rotate/);
+  const press = (digit: string, extra: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(document.body, { key: digit, code: 'Digit' + digit, ...extra });
+  for (const extra of [{ metaKey: true }, { altKey: true }, { ctrlKey: true }, { isComposing: true }, { repeat: true }]) {
+    press('1'); press('3'); press('3', extra); press('7');
+    expect(loadFridgeAccess()).toBe(false);
+  }
+  press('1');
+  fireEvent.keyDown(document.body, { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+  press('3', { shiftKey: true }); press('3', { shiftKey: true }); press('7');
   expect(loadFridgeAccess()).toBe(true);
-  expect(onCommand).not.toHaveBeenCalled();
 });
 
 it('lets the only player in a 3D room enter the Konami Code', async () => {

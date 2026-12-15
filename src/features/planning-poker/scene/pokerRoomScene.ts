@@ -181,9 +181,10 @@ export const createPokerRoom3D = (
 
   let frame = 0;
   let stopped = false;
+  let preparing = true;
   let inView = true;
   const invalidate = () => {
-    if (!frame && !stopped && inView && !document.hidden) frame = requestAnimationFrame(time => draw(time));
+    if (!frame && !preparing && !stopped && inView && !document.hidden) frame = requestAnimationFrame(draw);
   };
 
   const environment = makePokerEnvironment(scene, invalidate);
@@ -262,6 +263,7 @@ export const createPokerRoom3D = (
   let highestChip = 0;
   let initialSnapshot = true;
   let idleTimer = 0;
+  let idleDueAt = 0;
   let lastShadowUpdate = -Infinity;
   let lastFrameAt = 0;
   let shadowWasMoving = false;
@@ -415,6 +417,13 @@ export const createPokerRoom3D = (
     label.position.y += (scale - 1) * .075;
   };
 
+  const placeSeats = () => {
+    seatFurniture.place(seats.filter(seat => seat.id && !seat.departure).map(seat => seat.actor));
+    seatFurniture.updateView(camera, cameraInput.firstPerson);
+    renderer.shadowMap.needsUpdate = true;
+    seatingChanged = false;
+  };
+
   const draw = (now: number) => {
     frame = 0;
     window.clearTimeout(idleTimer);
@@ -540,30 +549,29 @@ export const createPokerRoom3D = (
     christmas.update(now, motion.matches, renderCamera);
     const spiderMoving = spider.update(now, camera, cameraInput.firstPerson, motion.matches);
     const cleanerVisiting = environment.updateWindowCleaner(now, motion.matches);
-    if (seatingChanged) {
-      seatFurniture.place(seats.filter(seat => seat.id && !seat.departure).map(seat => seat.actor));
-      renderer.shadowMap.needsUpdate = true;
-    }
-    if (seatingChanged || turning || cameraMoved) seatFurniture.updateView(camera, cameraInput.firstPerson);
-    seatingChanged = false;
+    if (seatingChanged) placeSeats();
+    else if (turning || cameraMoved) seatFurniture.updateView(camera, cameraInput.firstPerson);
     const scoreboardPageIn = dealer.tick(now, environment.ceiling.visible);
     moving ||= club.moving || arcade.moving || turning || doorMoving || spiderMoving || (cleanerVisiting && !motion.matches);
-    resolution.frame(now, moving || cameraMoved || effectsMoving);
+    resolution.frame(now, moving || cameraMoved || effectsMoving, idleDueAt ? now - idleDueAt : undefined);
+    idleDueAt = 0;
     cameraMoved = false;
     renderer.setViewport(0, 0, width, height);
-    // A zoom, chip toss or scoreboard change can reuse the cached depth map.
-    // Redraw at the end of a pose even when the last step was throttled.
-    const shadowMoving = club.turning || doorMoving || seats.some(seat => seat.departure || seat.sipStartedAt !== null);
+    // Subtle idle glances and twinkling lights can reuse the depth map.
+    // Refresh on actual changes, including the final frame of a moving pose.
+    const shadowMoving = club.shadowsMoving || doorMoving || seats.some(seat => seat.departure || seat.sipStartedAt !== null);
     if ((shadowMoving && now - lastShadowUpdate >= graphics.shadowInterval) ||
-        (shadowWasMoving && !shadowMoving) || (!motion.matches && now - lastShadowUpdate >= 1800))
+        (shadowWasMoving && !shadowMoving))
       renderer.shadowMap.needsUpdate = true;
     if (renderer.shadowMap.needsUpdate) lastShadowUpdate = now;
     shadowWasMoving = shadowMoving;
     renderer.render(scene, renderCamera);
     if (moving || effectsMoving) invalidate();
-    else if (renderCamera === camera && !motion.matches && seats.some(seat => seat.id !== 0))
-      idleTimer = window.setTimeout(invalidate, 1000 / graphics.idleFps);
-    else if (resolution.needsRestFrame)
+    else if (renderCamera === camera && !motion.matches && seats.some(seat => seat.id !== 0)) {
+      const interval = 1000 / graphics.idleFps;
+      idleDueAt = now + interval;
+      idleTimer = window.setTimeout(invalidate, interval);
+    } else if (resolution.needsRestFrame)
       idleTimer = window.setTimeout(invalidate, 360);
     else {
       const nextWake = Math.min(scoreboardPageIn, confettiTime, cleanerVisiting ? Math.max(1, cleanerEndsAt - now) : Infinity,
@@ -588,23 +596,51 @@ export const createPokerRoom3D = (
   resize.observe(viewport);
   resize.observe(voteStrip);
   window.addEventListener('resize', fitCanvas);
+  const syncVisibility = () => {
+    if (inView && !document.hidden) {
+      invalidate();
+    } else {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(idleTimer);
+      frame = idleDueAt = 0;
+    }
+  };
   const visibility = new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting;
-    if (inView) invalidate();
+    syncVisibility();
   });
   visibility.observe(viewport);
-  document.addEventListener('visibilitychange', invalidate);
+  document.addEventListener('visibilitychange', syncVisibility);
   const onMotionPreference = () => {
-    if (motion.matches) environment.setBackstageOpen(backstageOpen, performance.now(), true);
+    if (motion.matches) {
+      environment.setBackstageOpen(backstageOpen, performance.now(), true);
+      renderer.shadowMap.needsUpdate = true;
+    }
     invalidate();
   };
   motion.addEventListener('change', onMotionPreference);
   canvas.addEventListener('webglcontextlost', onUnavailable);
 
   return {
+    async prepare() {
+      // Submit the room's shader variants together. Keep the loading UI
+      // responsive while the driver compiles them, before the first draw.
+      if (seatingChanged) placeSeats();
+      if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+        await renderer.compileAsync(scene, camera);
+      }
+      preparing = false;
+      invalidate();
+    },
     tapPillow: club.tap,
     focusClub(view: ClubView | null, fridgeUnlocked: boolean) {
       club.focus(view, fridgeUnlocked, performance.now());
+      // Restore the picking projection before a click can follow closing the note.
+      // ResizeObserver alone can run one frame later than the layout change.
+      if (!view) {
+        fitCanvas();
+        camera.updateMatrixWorld();
+      }
       renderer.shadowMap.needsUpdate = true;
       invalidate();
     },
@@ -859,7 +895,7 @@ export const createPokerRoom3D = (
       resize.disconnect();
       visibility.disconnect();
       window.removeEventListener('resize', fitCanvas);
-      document.removeEventListener('visibilitychange', invalidate);
+      document.removeEventListener('visibilitychange', syncVisibility);
       motion.removeEventListener('change', onMotionPreference);
       canvas.removeEventListener('webglcontextlost', onUnavailable);
       releasePropPointer();

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { FileLoader, Mesh, SkinnedMesh, Vector3 } from 'three';
+import { FileLoader, Mesh, NoBlending, NormalBlending, SkinnedMesh, Vector3 } from 'three';
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest';
 import * as fabric from '../materials/pokerWardrobeFabric';
 import { tumbler } from './pokerPreviewAccessories';
@@ -195,10 +195,12 @@ it.each([defaultPreviewAppearance, guestPreviewAppearance])(
     }
     expect(longestStride).toBeGreaterThan(.45);
     expect(avatar.getEye().z).toBeGreaterThan(roomHalfDepth - .55);
-    expect(avatar.root.getObjectByName('Face')).toMatchObject({ material: { transparent: true } });
+    const face = avatar.root.getObjectByName('Face') as Mesh;
+    expect(face.material).toMatchObject({ transparent: true, blending: NormalBlending, depthWrite: false });
     expect(originalOpacity).toHaveLength(2);
     expect(drinkOpacity()).toEqual(originalOpacity);
     avatar.setDeparture(0);
+    expect(face.material).toMatchObject({ transparent: false, blending: NoBlending, depthWrite: true, opacity: 1 });
     expect(avatar.getEye().distanceTo(rest)).toBeLessThan(.0001);
     expect(world('HandR').distanceTo(grip)).toBeLessThan(.0001);
   },

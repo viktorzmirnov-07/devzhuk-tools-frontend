@@ -29,13 +29,14 @@ export const createPokerClub = (camera: PerspectiveCamera,
       { mesh: fridge.hit, activate: () => { if (unlocked) inspect('fridge'); } },
     ],
     get moving() { return moving; },
-    get turning() { return turning; },
+    get shadowsMoving() { return turning || fridge.isDoorMoving(); },
     sync(open: boolean, initial: boolean, now: number) {
       if (opened !== open) sequence = pillowSequence();
       opened = open;
       if (initial) cabinet.update(open, now, true);
     },
     focus(next: ClubView | null, fridgeUnlocked: boolean, now: number) {
+      if (unlocked !== fridgeUnlocked) fridge.setUnlocked(fridgeUnlocked);
       unlocked = fridgeUnlocked;
       if (next === 'fridge' && !viewingFridge) started = now;
       viewingFridge = next === 'fridge' && unlocked;

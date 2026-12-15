@@ -1,6 +1,6 @@
 import {
   BoxGeometry, BufferAttribute, CanvasTexture, CircleGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  Object3D, PlaneGeometry, RepeatWrapping, Shape, ShapeGeometry, SRGBColorSpace, TextureLoader, Vector3,
+  NoBlending, Object3D, PlaneGeometry, RepeatWrapping, Shape, ShapeGeometry, SRGBColorSpace, TextureLoader, Vector3,
 } from 'three';
 import type { BufferGeometry, Material, Scene } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -293,6 +293,10 @@ export const makePokerFurniture = (scene: Scene, ready: () => void) => {
     piece(plug.rotateX(-.15), brass, 0, .913, -.228);
   }
   flush(chair);
+  // Keep the same shader when an individual chair starts to fade on departure.
+  for (const part of chair.children) {
+    if (part instanceof Mesh && !part.material.transparent) part.material.blending = NoBlending;
+  }
   const coasterCanvas = document.createElement('canvas');
   coasterCanvas.width = coasterCanvas.height = 128;
   const cork = coasterCanvas.getContext('2d')!;

@@ -20,10 +20,14 @@ it('batches only opaque seat furniture in a full-table view and restores the ind
   const seating = createSeatFurnitureBatches(scene);
   const camera = new PerspectiveCamera(45, 1, .1, 100);
   camera.position.z = 10;
-  seating.place(actors);
+  seating.place([actors[0]]);
   seating.updateView(camera, false);
   const batches = scene.children.filter(child => child instanceof InstancedMesh);
   expect(batches).toHaveLength(2);
+  expect(batches.every(batch => batch.count === 1 && !batch.visible)).toBe(true);
+  expect(actors[0].opaqueFurniture.every(mesh => mesh.visible)).toBe(true);
+  seating.place(actors);
+  seating.updateView(camera, false);
   expect(batches.every(batch => batch.count === 2 && batch.visible)).toBe(true);
   expect(actors[0].opaqueFurniture.every(mesh => !mesh.visible)).toBe(true);
   expect(actors[0].getObjectByName('contact shadow')?.visible).toBe(true);

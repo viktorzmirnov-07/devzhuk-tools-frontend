@@ -277,15 +277,28 @@ export const addPokerKitchen = (wall: Group, finishAtlas: Texture) => {
 
   // A printed notice held flat at the top by magnets, curling away from the door at the foot.
   const noticeWidth = .48, noticeHeight = .326, tilt = -.047;
-  const noticeMap = swatch(512, ctx => {
-    ctx.scale(1, noticeWidth / noticeHeight);
+  const printNotice = (ctx: CanvasRenderingContext2D, unlocked: boolean) => {
     const h = 512 * noticeHeight / noticeWidth;
-    ctx.fillStyle = '#f2ddb2'; ctx.fillRect(0, 0, 512, h);
-    ctx.strokeStyle = '#812e27'; ctx.lineWidth = 5; ctx.strokeRect(14, 14, 484, h - 28);
+    ctx.fillStyle = unlocked ? '#104638' : '#f2ddb2'; ctx.fillRect(0, 0, 512, h);
+    ctx.strokeStyle = unlocked ? '#ffd58b' : '#812e27'; ctx.lineWidth = 5; ctx.strokeRect(14, 14, 484, h - 28);
     ctx.lineWidth = 2; ctx.strokeRect(23, 23, 466, h - 46);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (unlocked) {
+      ctx.lineWidth = 17; ctx.beginPath();
+      ctx.arc(256, 94, 36, Math.PI, Math.PI * 2);
+      ctx.lineTo(292, 136); ctx.stroke();
+      ctx.fillStyle = '#ffe1a2'; ctx.fillRect(196, 117, 120, 71);
+      ctx.fillStyle = '#104638'; ctx.beginPath(); ctx.arc(256, 145, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(250, 150, 12, 19);
+      ctx.fillStyle = '#fff2cd'; ctx.font = 'bold 115px Georgia, serif'; ctx.fillText('OPEN', 256, 262);
+      return;
+    }
     ctx.fillStyle = '#69241d'; ctx.font = 'bold 94px Georgia, serif'; ctx.fillText('OUT OF', 256, h * .35);
     ctx.font = 'bold 110px Georgia, serif'; ctx.fillText('ORDER', 256, h * .68);
+  };
+  const noticeMap = swatch(512, ctx => {
+    ctx.scale(1, noticeWidth / noticeHeight);
+    printNotice(ctx, false);
   });
   const paper = new PlaneGeometry(noticeWidth, noticeHeight, 4, 8);
   const pos = paper.attributes.position;
@@ -295,8 +308,14 @@ export const addPokerKitchen = (wall: Group, finishAtlas: Texture) => {
     pos.setZ(i, .015 * fromTop ** 3 * (1 - across * .83));
   }
   paper.computeVertexNormals();
-  const notice = new Mesh(paper, new MeshStandardMaterial({ map: noticeMap, roughness: .93 }));
+  const notice = new Mesh(paper, new MeshStandardMaterial({ map: noticeMap, emissiveMap: noticeMap, roughness: .93 }));
   notice.name = 'Out of order fridge sign';
+  const setUnlocked = (unlocked: boolean) => {
+    printNotice(noticeMap.image.getContext('2d')!, unlocked);
+    noticeMap.needsUpdate = true;
+    notice.name = unlocked ? 'Open fridge sign' : 'Out of order fridge sign';
+    notice.material.emissive.setHex(unlocked ? 0xa3b3a9 : 0);
+  };
   notice.position.set(fx + .045, 1.56, .825);
   notice.rotation.z = tilt;
   notice.castShadow = notice.receiveShadow = true;
@@ -348,5 +367,5 @@ export const addPokerKitchen = (wall: Group, finishAtlas: Texture) => {
       for (const shape of shapes) shape.dispose();
     }
   }
-  return { kitchen, lightSwitch, setSwitchOff, fridge: makeRefrigerator(kitchen, door, fx) };
+  return { kitchen, lightSwitch, setSwitchOff, fridge: { ...makeRefrigerator(kitchen, door, fx), setUnlocked } };
 };

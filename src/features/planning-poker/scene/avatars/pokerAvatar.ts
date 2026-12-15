@@ -1,4 +1,4 @@
-import { Box3, Frustum, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Vector3 } from 'three';
+import { Box3, Frustum, Group, InstancedMesh, MathUtils, Matrix4, Mesh, NormalBlending, Vector3 } from 'three';
 import type { BufferGeometry, Camera, Material, Object3D } from 'three';
 import { createPreviewAvatar } from './pokerPreviewAvatar';
 import type { DeparturePose } from './pokerDeparture';
@@ -56,6 +56,7 @@ export class PokerAvatar extends Group {
           this.chairFade.set(mesh, mesh.material);
           mesh.material = mesh.material.clone();
           mesh.material.transparent = true;
+          mesh.material.blending = NormalBlending;
           mesh.material.depthWrite = false;
         }
         mesh.material.opacity = opacity;
@@ -110,7 +111,9 @@ export const createSeatFurnitureBatches = (scene: Object3D) => {
     place(actors: PokerAvatar[]) {
       setEnabled(false);
       canBatch = actors.length > 1;
-      if (!canBatch) { sources = []; return; }
+      // Prepare the instanced materials for the first guest while the host
+      // is still alone. The regular meshes stay visible until a guest joins.
+      if (!actors.length) { sources = []; return; }
       sources = actors.flatMap(actor => actor.opaqueFurniture);
       for (const batch of batches.values()) batch.count = 0;
       for (const mesh of sources) {
@@ -128,6 +131,7 @@ export const createSeatFurnitureBatches = (scene: Object3D) => {
         mesh.updateWorldMatrix(true, false);
         batch.setMatrixAt(batch.count++, mesh.matrixWorld);
       }
+      if (!canBatch) return;
       bounds.makeEmpty();
       for (const batch of batches.values()) {
         batch.instanceMatrix.needsUpdate = true;

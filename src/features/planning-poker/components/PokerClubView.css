@@ -20,7 +20,25 @@ html:has(.poker-room-viewport.club-active) { scrollbar-gutter: auto; overflow: h
 }
 .club-invitation strong { text-transform: uppercase; color: #7d3123; font-size: 15px; letter-spacing: 3px; }
 .club-invitation div { color: #2c201a; font: bold clamp(38px, 8vw, 60px)/1.45 Georgia, serif; letter-spacing: .18em; padding-left: .18em; }
+.club-invitation footer { display: grid; place-items: center; min-height: 31px; }
+.club-unlocked { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.club-unlocked svg { font-size: 18px; }
+.club-invitation .club-unlocked {
+  border: 3px double currentColor; border-radius: 3px; padding: 3px 8px; color: #15513b;
+  text-transform: uppercase; font: bold 13px Georgia, serif; letter-spacing: 1px; transform: rotate(3deg);
+}
+.poker-fridge-notice {
+  position: absolute; z-index: 2; top: 14px; left: 50%; transform: translateX(-50%); pointer-events: none;
+}
+.poker-fridge-notice .club-unlocked {
+  padding: 9px 15px; color: #fff4d2; background: #113c30; border: 1px solid #d8b76d;
+  border-radius: 7px; box-shadow: 0 3px 14px #0005; font-size: 14px; font-weight: 600;
+}
+.poker-fridge-notice svg { color: #a5efc6; }
 @media (prefers-reduced-motion: no-preference) {
   .club-invitation { animation: club-fade .6s .35s both; }
+  .club-invitation .club-unlocked { animation: club-stamp .24s ease-out; }
+  .poker-fridge-notice .club-unlocked { animation: club-fade .2s ease-out; }
 }
+@keyframes club-stamp { from { opacity: 0; transform: rotate(7deg) scale(1.35); } }
 @keyframes club-fade { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: none; } }

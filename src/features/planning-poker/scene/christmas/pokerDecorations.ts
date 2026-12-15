@@ -27,7 +27,7 @@ export const setupPokerChristmas = (
       props.push(item);
       parent.add(item);
     };
-    const { tree, presents } = makeChristmasTree(clock);
+    const { tree, presents, light } = makeChristmasTree(clock);
     gifts.push({ mesh: presents, activate: onPresent });
     const jar = makeCandyJar(clock);
     place(scene, jar);
@@ -36,7 +36,14 @@ export const setupPokerChristmas = (
       tree.position.z = .90;
       tree.rotation.y = -.34;
       place(room.walls.library, tree);
-      place(room.walls.library, makeFireplace(clock));
+      const { hearth, glow } = makeFireplace(clock);
+      place(room.walls.library, hearth);
+      // The wall and tree can be cut away independently. Keep their light
+      // sources in the scene, like the ceiling lamps, even when looking through them.
+      scene.attach(glow);
+      props.push(glow);
+      const lightOffset = light.position.clone();
+      place(scene, light);
       place(room.fridge, makeGingerbreadHouse(clock));
       place(room.headSocket, makeSantaHat());
       const carpet = makeChristmasRug(halfWidth);
@@ -48,6 +55,7 @@ export const setupPokerChristmas = (
       jar.position.set(.33, feltHeight, -.35);
       fit = width => {
         tree.position.x = Math.max(2.70, width + 1.34);
+        tree.localToWorld(light.position.copy(lightOffset));
         library.fit(room.walls.banquette.position.x);
         carpet.fit(width);
       };

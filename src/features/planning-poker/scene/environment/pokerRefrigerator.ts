@@ -158,5 +158,5 @@ export const makeRefrigerator = (kitchen: Group, door: Group, x: number) => {
     animate?.(reducedMotion ? 0 : now / 1000);
     return !reducedMotion;
   };
-  return { hit, target, width: .89, height: 1.27, update };
+  return { hit, target, width: .89, height: 1.27, update, isDoorMoving: () => from !== to };
 };

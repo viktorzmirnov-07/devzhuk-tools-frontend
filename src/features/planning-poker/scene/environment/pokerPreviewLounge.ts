@@ -188,7 +188,7 @@ export const buildPokerLounge = (parent: Object3D, onTextureReady: () => void, l
     lampDiffuser.color.setHex(lampOff ? 0x746f65 : 0xffe2ad);
   };
   return {
-    windowFrame,
+    windowFrame, lampGlow,
     windowPane: exterior.pane,
     setWinter: exterior.setWinter,
     updateExterior: exterior.updateExterior,

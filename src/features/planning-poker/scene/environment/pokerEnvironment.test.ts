@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
-  Color, FileLoader, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, PointLight, Raycaster, Scene, ShaderMaterial,
+  Color, FileLoader, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, PlaneGeometry, PointLight, Raycaster, Scene, ShaderMaterial,
   SpotLight, Texture, TextureLoader, Vector3,
 } from 'three';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
@@ -249,6 +249,29 @@ it('keeps the window, book, fridge, light switch and arcade games clickable at C
   }
 });
 
+it('keeps the same point lights when an orbit hides the tree or the library wall', () => {
+  const { scene, environment, season } = christmasRoom();
+  const lights = () => {
+    const visible: PointLight[] = [];
+    scene.traverseVisible(item => { if (item instanceof PointLight) visible.push(item); });
+    return visible;
+  };
+  const normal = lights();
+  vi.advanceTimersByTime(1000);
+  const winter = lights();
+  expect(winter.length).toBe(normal.length + 2);
+  const camera = new PerspectiveCamera();
+  for (const position of [[4.46, 1.73, -2.91], [0, 1.5, -5.2], [0, 1.25, 1]]) {
+    camera.position.fromArray(position);
+    environment.update(camera, 1300);
+    season.update(1300, false, camera);
+    expect(lights().map(light => light.id)).toEqual(winter.map(light => light.id));
+  }
+  vi.setSystemTime(new Date('2027-01-14T22:00:00Z'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(lights()).toEqual(normal);
+});
+
 it('sets up and removes Christmas in the live room without replacing the table or its shared texture', () => {
   const { scene, environment, city, furniture, season } = christmasRoom();
   const { cardBack } = furniture, print = cardBack.image;
@@ -450,9 +473,27 @@ it('turns either couch with the same sequence and keeps the note and refrigerato
   expect(inspect).toHaveBeenCalledExactlyOnceWith('note');
   sequence(cabinet.backLeft, cabinet.backRight);
   expect(turn.mock.calls).toEqual([[true], [false]]);
-  club.focus(null, true, 3000);
+  const sign = fridge.target.parent!.getObjectByName('Out of order fridge sign') as Mesh<PlaneGeometry, MeshStandardMaterial>;
+  const version = sign.material.map!.version;
+  club.focus('note', true, 3000);
+  expect(sign.name).toBe('Open fridge sign');
+  expect(sign.material.map!.version).toBe(version + 1);
+  club.focus(null, true, 3200);
+  expect(sign.material.map!.version).toBe(version + 1);
   tap(fridge.hit);
   expect(inspect).toHaveBeenLastCalledWith('fridge');
+  club.focus('fridge', true, 3300);
+  club.update(3300, false, 800, 600);
+  expect(club.shadowsMoving).toBe(true);
+  club.update(4500, false, 800, 600);
+  expect(club.shadowsMoving).toBe(false);
+  expect(club.moving).toBe(true); // The rat still moves inside the open fridge.
+  club.focus(null, true, 4600);
+  club.update(4600, false, 800, 600);
+  expect(club.shadowsMoving).toBe(true);
+  club.update(5700, false, 800, 600);
+  expect(club.shadowsMoving).toBe(false);
+  expect(club.moving).toBe(false);
 });
 
 it('reverses a moving panel without a jump and honors reduced motion mid-turn', () => {

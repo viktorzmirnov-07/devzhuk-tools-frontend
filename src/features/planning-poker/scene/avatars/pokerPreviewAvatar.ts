@@ -1,5 +1,5 @@
 import {
-  Bone, Color, DoubleSide, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Vector3,
+  Bone, Color, DoubleSide, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, NoBlending, NormalBlending, Object3D, Quaternion, SkinnedMesh, Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -446,6 +446,9 @@ export const createPreviewAvatar = (
   const handBack = new Vector3();
   const looseGrip = [.15, .22, .13];
   const visibleMaterials = [...materials.values(), sculptMaterial];
+  // Explicit NoBlending keeps the same alpha-capable shader for solid and
+  // fading players. Only the draw order, blend and depth state have to change.
+  for (const mat of visibleMaterials) mat.blending = NoBlending;
   let opacity = 1;
   const setDeparture = (progress: number, path?: DeparturePose) => {
     const stand = MathUtils.smoothstep(progress, 0, .25);
@@ -492,8 +495,8 @@ export const createPreviewAvatar = (
     for (const mat of visibleMaterials) {
       if (mat.transparent !== (opacity < 1)) {
         mat.transparent = opacity < 1;
+        mat.blending = opacity < 1 ? NormalBlending : NoBlending;
         mat.depthWrite = opacity === 1;
-        mat.needsUpdate = true;
       }
       mat.opacity = opacity;
     }
